@@ -219,6 +219,7 @@ class ManualCreator:
             new_paths: list[Path] = []
             for idx, (name, blob) in enumerate(reply.files, start=1):
                 safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in Path(name).name).lstrip(".")
+                safe = safe[-100:].lstrip(".")  # nome gigante estouraria o sistema de arquivos
                 target = self.workdir / f"rev{correction.iteration}_{idx}_{safe or 'entrega.bin'}"
                 target.write_bytes(blob)
                 new_paths.append(target)

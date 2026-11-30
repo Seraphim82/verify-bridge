@@ -7,6 +7,7 @@ e arquivos de codigo-fonte para garantir verificacao 100% cega e imparcial.
 from __future__ import annotations
 
 import mimetypes
+import os
 import re
 import struct
 import unicodedata
@@ -109,6 +110,14 @@ BLOCKED_FILENAMES: frozenset[str] = frozenset(
         "poetry.lock",
         "cargo.lock",
     }
+)
+
+# Pastas e nomes que costumam guardar segredos: nunca saem para outra IA.
+SENSITIVE_DIRS: frozenset[str] = frozenset({".ssh", ".aws", ".gnupg", ".kube", ".docker", "keychains"})
+SENSITIVE_NAME_RE = re.compile(
+    r"^(?:\.env(?:\..*)?|\.netrc.*|\.npmrc.*|\.pypirc.*|id_(?:rsa|dsa|ecdsa|ed25519).*"
+    r"|(?:\.?credentials)(?:\..*)?|auth\.json|\.claude\.json)$",
+    re.IGNORECASE,
 )
 
 IMAGE_EXTENSIONS: frozenset[str] = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"})
@@ -545,7 +554,7 @@ def _extract_paths(lines: list[str], base_dir: Path) -> list[Path]:
                 if (
                     "." in token_name
                     or token_name.lower() in BLOCKED_FILENAMES
-                    or (base_dir / token).exists()
+                    or os.path.exists(base_dir / token)  # nao estoura com nome gigante
                 ):
                     candidates.append(token)
 
@@ -568,7 +577,10 @@ def _merge_paths(
     for raw in (*explicit, *from_md):
         p = Path(raw)
         resolved = p if p.is_absolute() else (base_dir / p)
-        key = str(resolved.resolve(strict=False))
+        try:
+            key = str(resolved.resolve(strict=False))
+        except (OSError, RuntimeError, ValueError):
+            key = str(resolved)
         if key not in seen:
             seen.add(key)
             merged.append(resolved)
@@ -585,11 +597,24 @@ def _confine_paths(
     base = base_dir.resolve()
     kept: list[Path] = []
     for path in paths:
-        if path.resolve(strict=False).is_relative_to(base):
+        try:
+            inside = path.resolve(strict=False).is_relative_to(base)
+        except (OSError, RuntimeError, ValueError):
+            inside = False
+        if inside:
             kept.append(path)
         else:
             rejected.append(RejectedFile(str(path), role, "fora da pasta permitida"))
     return kept
+
+
+def is_sensitive_path(*paths: Path) -> bool:
+    """Arquivo ou pasta que costuma guardar segredo (olha nome e pasta)."""
+    return any(
+        SENSITIVE_NAME_RE.match(p.name)
+        or SENSITIVE_DIRS & {part.lower() for part in p.parts}
+        for p in paths
+    )
 
 
 def _validate_artifacts(
@@ -606,19 +631,35 @@ def _validate_artifacts(
         name_lower = path.name.lower()
         ext = path.suffix.lower()
 
+        try:
+            real = path.resolve(strict=False)
+            exists, is_file = path.exists(), path.is_file()
+            size = path.stat().st_size if is_file else 0
+        except (OSError, RuntimeError, ValueError):
+            rejected.append(RejectedFile(str(path), role, "caminho invalido ou inacessivel"))
+            continue
+
+        if is_sensitive_path(path, real):
+            rejected.append(RejectedFile(str(path), role, "arquivo ou pasta sensivel bloqueado"))
+            continue
+
+        # Link simbolico nao pode disfarcar o tipo real do arquivo.
+        if real.suffix.lower() != ext:
+            rejected.append(RejectedFile(str(path), role, "link aponta para outro tipo de arquivo"))
+            continue
+
         if name_lower in BLOCKED_FILENAMES or ext in BLOCKED_CODE_EXTENSIONS:
             rejected.append(RejectedFile(str(path), role, "codigo-fonte/config bloqueado"))
             continue
 
-        if not path.exists():
+        if not exists:
             rejected.append(RejectedFile(str(path), role, "arquivo nao encontrado"))
             continue
 
-        if not path.is_file():
+        if not is_file:
             rejected.append(RejectedFile(str(path), role, "caminho nao e um arquivo regular"))
             continue
 
-        size = path.stat().st_size
         if size == 0:
             rejected.append(RejectedFile(str(path), role, "arquivo vazio"))
             continue

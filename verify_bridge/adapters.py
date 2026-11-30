@@ -75,6 +75,7 @@ class OpenAICompatibleVerifier:
 
     model: str
     api_key: str | None = None
+    use_env_key: bool = True
     base_url: str = "https://api.openai.com/v1/chat/completions"
     temperature: float = 0.0
     timeout_seconds: float = 90.0
@@ -122,7 +123,7 @@ class OpenAICompatibleVerifier:
         *,
         repair_instruction: str | None = None,
     ) -> str:
-        token = self.api_key or os.environ.get("OPENAI_API_KEY", "")
+        token = self.api_key or (os.environ.get("OPENAI_API_KEY", "") if self.use_env_key else "")
         headers = {"Content-Type": "application/json"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
@@ -148,6 +149,7 @@ class AnthropicVerifier:
 
     model: str
     api_key: str | None = None
+    use_env_key: bool = True
     base_url: str = "https://api.anthropic.com/v1/messages"
     max_tokens: int = 1024
     temperature: float = 0.0
@@ -209,7 +211,7 @@ class AnthropicVerifier:
         *,
         repair_instruction: str | None = None,
     ) -> str:
-        token = self.api_key or os.environ.get("ANTHROPIC_API_KEY", "")
+        token = self.api_key or (os.environ.get("ANTHROPIC_API_KEY", "") if self.use_env_key else "")
         if not token:
             raise AdapterError("ANTHROPIC_API_KEY nao configurada.")
         headers = {
@@ -234,6 +236,7 @@ class GeminiVerifier:
 
     model: str = "gemini-2.5-flash"
     api_key: str | None = None
+    use_env_key: bool = True
     base_url: str = "https://generativelanguage.googleapis.com/v1beta/models"
     temperature: float = 0.0
     timeout_seconds: float = 90.0
@@ -277,7 +280,7 @@ class GeminiVerifier:
         *,
         repair_instruction: str | None = None,
     ) -> str:
-        token = self.api_key or os.environ.get("GEMINI_API_KEY", "")
+        token = self.api_key or (os.environ.get("GEMINI_API_KEY", "") if self.use_env_key else "")
         if not token:
             raise AdapterError("GEMINI_API_KEY nao configurada.")
         url = f"{self.base_url.rstrip('/')}/{self.model}:generateContent"
@@ -512,6 +515,7 @@ class OpenAICompatibleCreator:
 
     model: str
     api_key: str | None = None
+    use_env_key: bool = True
     base_url: str = "https://api.openai.com/v1/chat/completions"
     system_prompt: str = CREATOR_DEFAULT_SYSTEM_PROMPT
     temperature: float = 0.2
@@ -538,7 +542,7 @@ class OpenAICompatibleCreator:
         previous_submission: CreatorSubmission,
         report: VerificationReport,
     ) -> CreatorSubmission:
-        token = self.api_key or os.environ.get("OPENAI_API_KEY", "")
+        token = self.api_key or (os.environ.get("OPENAI_API_KEY", "") if self.use_env_key else "")
         headers = {"Content-Type": "application/json"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
@@ -562,6 +566,7 @@ class AnthropicCreator:
 
     model: str
     api_key: str | None = None
+    use_env_key: bool = True
     base_url: str = "https://api.anthropic.com/v1/messages"
     system_prompt: str = CREATOR_DEFAULT_SYSTEM_PROMPT
     max_tokens: int = 2048
@@ -591,7 +596,7 @@ class AnthropicCreator:
         previous_submission: CreatorSubmission,
         report: VerificationReport,
     ) -> CreatorSubmission:
-        token = self.api_key or os.environ.get("ANTHROPIC_API_KEY", "")
+        token = self.api_key or (os.environ.get("ANTHROPIC_API_KEY", "") if self.use_env_key else "")
         if not token:
             raise AdapterError("ANTHROPIC_API_KEY nao configurada para o criador.")
         headers = {
@@ -616,6 +621,7 @@ class GeminiCreator:
 
     model: str = "gemini-2.5-flash"
     api_key: str | None = None
+    use_env_key: bool = True
     base_url: str = "https://generativelanguage.googleapis.com/v1beta/models"
     system_prompt: str = CREATOR_DEFAULT_SYSTEM_PROMPT
     temperature: float = 0.2
@@ -644,7 +650,7 @@ class GeminiCreator:
         previous_submission: CreatorSubmission,
         report: VerificationReport,
     ) -> CreatorSubmission:
-        token = self.api_key or os.environ.get("GEMINI_API_KEY", "")
+        token = self.api_key or (os.environ.get("GEMINI_API_KEY", "") if self.use_env_key else "")
         if not token:
             raise AdapterError("GEMINI_API_KEY nao configurada para o criador.")
         url = f"{self.base_url.rstrip('/')}/{self.model}:generateContent"
@@ -761,6 +767,16 @@ def _run_cancellable(
     return subprocess.CompletedProcess(argv, proc.returncode, stdout or "", stderr or "")
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Redirecionamento levaria a chave de API para outro endereco."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def _post_json(
     url: str,
     payload: dict[str, Any],
@@ -770,7 +786,7 @@ def _post_json(
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+        with _OPENER.open(req, timeout=timeout_seconds) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         err_body = exc.read().decode("utf-8", errors="replace")[:400]

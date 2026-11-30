@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import struct
 import sys
+import tempfile
 import zlib
 from pathlib import Path
 
@@ -33,6 +34,13 @@ def make_png(width: int, height: int, rgb: tuple[int, int, int] = (200, 160, 40)
         + chunk(b"IDAT", zlib.compress(b"".join(rows)))
         + chunk(b"IEND", b"")
     )
+
+
+_ENTREGAS = tempfile.TemporaryDirectory(prefix="vb-testes-")
+ENTREGA = Path(_ENTREGAS.name) / "entrega.txt"
+ENTREGA.write_text("Entrega de teste.\n", encoding="utf-8")
+# Mesma entrega no formato de upload da tela.
+ENTREGA_UPLOAD = [{"name": "entrega.txt", "data_b64": "RW50cmVnYSBkZSB0ZXN0ZS4="}]
 
 
 def verdict(*severities: str) -> str:

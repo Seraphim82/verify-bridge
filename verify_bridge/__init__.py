@@ -14,6 +14,8 @@ from .adapters import (
 )
 from .evaluator import evaluate_verifier_response
 from .feedback import build_correction_prompt
+from .installer import install_targets
+from .mcp_server import MCPServer, SessionTracker
 from .models import (
     AdapterError,
     Artifact,
@@ -72,12 +74,14 @@ __all__ = [
     "LoopConfig",
     "LoopResult",
     "LoopStopReason",
+    "MCPServer",
     "OpenAICompatibleCreator",
     "OpenAICompatibleVerifier",
     "RejectedFile",
     "ResponseParseError",
     "SanitizationReport",
     "SanitizerConfig",
+    "SessionTracker",
     "Severity",
     "VerificationPacket",
     "VerificationReport",
@@ -90,6 +94,7 @@ __all__ = [
     "collect_and_sanitize",
     "encode_artifact_base64",
     "evaluate_verifier_response",
+    "install_targets",
     "render_raw_packet_text",
     "run_verification_loop",
     "verify_once",

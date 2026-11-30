@@ -29,6 +29,7 @@ from ..adapters import (
     OpenAICompatibleCreator,
     OpenAICompatibleVerifier,
 )
+from ..endpoints import env_key_allowed
 from ..models import (
     ArtifactKind,
     CreatorSubmission,
@@ -49,6 +50,13 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 SAFE_FILENAME_RE = re.compile(r"[^a-zA-Z0-9._-]+")
 MAX_REQUEST_BYTES = 25 * 1024 * 1024  # 25 MB para uploads multimodais locais
 SESSION_RETENTION_SECONDS = 30 * 60  # pasta da execucao e apagada 30 min apos terminar
+INLINE_RUN_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+    "form-action 'self'; frame-ancestors 'none'"
+)
+MAX_UPLOAD_NAME = 100
 STATIC_MIME_MAP: dict[str, str] = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -165,6 +173,16 @@ class VerifyBridgeServer(ThreadingHTTPServer):
 class _RequestHandler(BaseHTTPRequestHandler):
     server: VerifyBridgeServer  # type: ignore[assignment]
 
+    def version_string(self) -> str:
+        return "VerifyBridge"
+
+    def end_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+        super().end_headers()
+
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         # Mantem terminal limpo; erros criticos sao enviados via HTTP/SSE.
         return
@@ -276,7 +294,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 filename = Path(urllib.parse.unquote(parts[4])).name
                 target = (session.workdir / filename).resolve()
                 if target.parent == session.workdir.resolve() and target.is_file():
-                    self._serve_static_file(target)
+                    self._serve_run_file(target)
                     return
                 self._send_json({"error": "Arquivo nao encontrado."}, HTTPStatus.NOT_FOUND)
                 return
@@ -549,6 +567,22 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(content)
 
+    def _serve_run_file(self, path: Path) -> None:
+        """Arquivos de execucao vem de fora: so imagens abrem; o resto e download."""
+        if path.suffix.lower() in INLINE_RUN_SUFFIXES:
+            self._serve_static_file(path)
+            return
+        content = path.read_bytes()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Disposition", f'attachment; filename="{_safe_name(path.name, "arquivo")}"')
+        # Segunda politica: o navegador aplica a mais restritiva.
+        self.send_header("Content-Security-Policy", "sandbox; default-src 'none'")
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(content)
+
     def _send_json(self, data: dict[str, Any], status: HTTPStatus = HTTPStatus.OK) -> None:
         raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -562,6 +596,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
 def _safe_name(name: str, fallback: str) -> str:
     base = Path(name).name.strip()
     cleaned = SAFE_FILENAME_RE.sub("_", base).lstrip(".")
+    if len(cleaned) > MAX_UPLOAD_NAME:
+        suffix = Path(cleaned).suffix[:16]
+        cleaned = cleaned[: MAX_UPLOAD_NAME - len(suffix)] + suffix
     return cleaned or fallback
 
 
@@ -714,18 +751,21 @@ def _make_verifier_from_cfg(
 
     if prov == "gemini":
         return GeminiVerifier(
+            use_env_key=env_key_allowed("gemini", base_url),
             model=model or "gemini-2.5-flash",
             api_key=api_key,
             base_url=base_url or "https://generativelanguage.googleapis.com/v1beta/models",
         )
     if prov == "openai":
         return OpenAICompatibleVerifier(
+            use_env_key=env_key_allowed("openai", base_url),
             model=model or "gpt-4o-mini",
             api_key=api_key,
             base_url=base_url or "https://api.openai.com/v1/chat/completions",
         )
     if prov == "anthropic":
         return AnthropicVerifier(
+            use_env_key=env_key_allowed("anthropic", base_url),
             model=model or "claude-sonnet-5-5",
             api_key=api_key,
             base_url=base_url or "https://api.anthropic.com/v1/messages",
@@ -752,6 +792,7 @@ def _make_creator_from_cfg(
 
     if prov == "gemini":
         return GeminiCreator(
+            use_env_key=env_key_allowed("gemini", base_url),
             model=model or "gemini-2.5-flash",
             api_key=api_key,
             base_url=base_url or "https://generativelanguage.googleapis.com/v1beta/models",
@@ -760,6 +801,7 @@ def _make_creator_from_cfg(
         )
     if prov == "openai":
         return OpenAICompatibleCreator(
+            use_env_key=env_key_allowed("openai", base_url),
             model=model or "gpt-4o-mini",
             api_key=api_key,
             base_url=base_url or "https://api.openai.com/v1/chat/completions",
@@ -768,6 +810,7 @@ def _make_creator_from_cfg(
         )
     if prov == "anthropic":
         return AnthropicCreator(
+            use_env_key=env_key_allowed("anthropic", base_url),
             model=model or "claude-sonnet-5-5",
             api_key=api_key,
             base_url=base_url or "https://api.anthropic.com/v1/messages",

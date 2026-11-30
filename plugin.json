@@ -1,0 +1,6 @@
+{
+  "name": "verify-bridge",
+  "description": "Ponte de verificacao cega entre agente Criador (na conversa viva) e agente Verificador (em conversa nova e isolada).",
+  "repository": "https://github.com/Seraphim82/verify-bridge",
+  "homepage": "https://github.com/Seraphim82/verify-bridge"
+}

@@ -1,0 +1,14 @@
+{
+  "name": "verify-bridge",
+  "version": "0.4.0",
+  "description": "Blind cross-AI verification bridge (MCP server + Agent Skill) that keeps the Creator inside the live conversation while verifying deliverables in a fresh, blind Verifier session.",
+  "repository": "https://github.com/Seraphim82/verify-bridge",
+  "license": "MIT",
+  "skills": ["./skills/verify-bridge"],
+  "mcpServers": {
+    "verify-bridge": {
+      "command": "python3",
+      "args": ["-m", "verify_bridge", "mcp"]
+    }
+  }
+}

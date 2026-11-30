@@ -42,8 +42,11 @@ Coletor e conector de **verificacao cega** entre um **Agente Criador** e um **Ag
 | `verify_bridge/adapters.py` | Conectores prontos para OpenAI-compatible, Anthropic, Gemini, CLI isolado e callables Python; execucao de CLI cancelavel. |
 | `verify_bridge/subscriptions.py` | Conectores por **assinatura sem API**: Claude Code, Antigravity e Codex (status, login, verificador cego e criador). |
 | `verify_bridge/manual.py` | **Modo Chat** assistido: a tela entrega o pedido pronto e recebe a resposta colada do chat. |
+| `verify_bridge/mcp_server.py` | **Servidor MCP (stdio)** para o agente Criador acionar verificacao cega direto da conversa ativa, mantendo 100% do contexto. |
+| `verify_bridge/installer.py` | Instalador de 1 comando (`install`) para registrar MCP + Skill no Antigravity, Claude Code, Codex e Cursor. |
+| `skills/verify-bridge/SKILL.md` | Skill universal (Agent Skills) que ensina qualquer agente a usar o `verify-bridge` em loop sem perder o contexto. |
 | `verify_bridge/orchestrator.py` | Motor do loop (`verify_once`, `run_verification_loop`) com retry de JSON, protecao contra estagnacao e limite de rodadas. |
-| `verify_bridge/cli.py` | CLI (`ui`, `compile`, `verify`, `loop`). |
+| `verify_bridge/cli.py` | CLI (`mcp`, `install`, `ui`, `compile`, `verify`, `loop`). |
 
 ## Como a severidade e decidida
 
@@ -55,6 +58,28 @@ Coletor e conector de **verificacao cega** entre um **Agente Criador** e um **Ag
    - A rodada so e `APROVADO` quando **`critico == 0` e `moderado == 0`** (sem falhas ou apenas `aceitavel`).
 
 ## Uso rapido
+
+### Usar direto na conversa do seu agente (MCP + Skill — recomendado)
+
+Mantem a **IA Criadora dentro da conversa viva** (com todo o contexto, decisoes e arquivos do projeto) enquanto o `verify-bridge` abre uma **conversa 100% nova e cega** na IA Verificadora e devolve o parecer direto no chat atual.
+
+```bash
+cd verify-bridge
+python3 -m verify_bridge install          # detecta e configura Antigravity, Claude Code, Codex e Cursor
+python3 -m verify_bridge install --dry-run # opcional: mostra o que sera alterado sem gravar nada
+```
+
+Depois de reiniciar o agente (ou recarregar os servidores MCP), basta pedir na propria conversa:
+> *"Manda para verificacao cega no verify-bridge"* ou *"Confere essa entrega com outra IA"*.
+
+**Seguranca:** a verificacao falha de proposito quando nao ha entrega valida, quando a resposta da verificadora e ambigua e, via MCP, quando qualquer arquivo listado e bloqueado ou esta ausente. Arquivos e pastas de segredo conhecidos (`.env`, `.ssh`, chaves SSH, `credentials`) nao sao enviados. A chave de API do ambiente so vai para o endereco oficial; para liberar outro host (ex.: OpenRouter), defina `VERIFY_BRIDGE_ALLOWED_HOSTS=openrouter.ai`. O instalador guarda uma copia `*.verify-bridge.bak` de cada configuracao que alterar.
+
+**Assinatura Claude:** exige Claude Code 2.1.248 ou mais novo (`claude update`), porque o verificador e o criador rodam em modo restrito. O criador trabalha em uma pasta temporaria com copias; so as entregas voltam. Para conferir o isolamento no seu computador (usa so arquivos falsos e um pouco da cota): `python3 scripts/teste_isolamento.py`.
+
+Para remover o registro do MCP e a Skill sem afetar suas outras configuracoes:
+```bash
+python3 -m verify_bridge install --uninstall
+```
 
 ### Abrir a tela visual (conectar as duas IAs no navegador)
 

@@ -27,6 +27,7 @@ from verify_bridge.orchestrator import LoopConfig, run_verification_loop, verify
 from verify_bridge.rubric import build_verifier_system_prompt
 from verify_bridge.sanitizer import collect_and_sanitize
 
+from ._helpers import ENTREGA
 from .test_sanitizer import make_png
 
 
@@ -117,7 +118,7 @@ class TestAdapters(unittest.TestCase):
                 f"pathlib.Path({str(marker)!r}).write_text(f'{{sys.argv[3]}}|{{len(corr)>0}}|{{len(rep)>0}}')\n",
                 encoding="utf-8",
             )
-            sub = CreatorSubmission(markdown_text="Peixe dourado.", base_dir=root)
+            sub = CreatorSubmission(markdown_text="Peixe dourado.", deliverable_files=(ENTREGA,), base_dir=root)
             verifier = CallableVerifier(
                 lambda _p, _s, _r: json.dumps(
                     {
@@ -221,7 +222,7 @@ class TestOrchestrator(unittest.TestCase):
             return prev
 
         result = run_verification_loop(
-            CreatorSubmission(markdown_text="Peixe dourado com fundo limpo."),
+            CreatorSubmission(markdown_text="Peixe dourado com fundo limpo.", deliverable_files=(ENTREGA,)),
             CallableVerifier(verify_fn),
             CallableCreator(revise_fn),
             config=LoopConfig(max_iterations=5),
@@ -244,7 +245,7 @@ class TestOrchestrator(unittest.TestCase):
             return json.dumps({"criterios": [], "falhas": []})
 
         _pkt, _aud, report, _corr = verify_once(
-            CreatorSubmission(markdown_text="Teste simples."),
+            CreatorSubmission(markdown_text="Teste simples.", deliverable_files=(ENTREGA,)),
             CallableVerifier(flaky_verifier),
             max_parse_retries=1,
         )
@@ -269,7 +270,7 @@ class TestOrchestrator(unittest.TestCase):
             }
         )
         result = run_verification_loop(
-            CreatorSubmission(markdown_text="Imagem com borda suave."),
+            CreatorSubmission(markdown_text="Imagem com borda suave.", deliverable_files=(ENTREGA,)),
             CallableVerifier(lambda _p, _s, _r: same_failure),
             CallableCreator(lambda _c, prev, _r: prev),
             config=LoopConfig(max_iterations=5, stagnation_limit=2),
@@ -280,7 +281,7 @@ class TestOrchestrator(unittest.TestCase):
 
     def test_graceful_handling_of_creator_and_verifier_errors(self) -> None:
         res_v = run_verification_loop(
-            CreatorSubmission(markdown_text="Teste."),
+            CreatorSubmission(markdown_text="Teste.", deliverable_files=(ENTREGA,)),
             CallableVerifier(lambda _p, _s, _r: (_ for _ in ()).throw(RuntimeError("timeout"))),
             CallableCreator(lambda _c, prev, _r: prev),
         )
@@ -288,7 +289,7 @@ class TestOrchestrator(unittest.TestCase):
         self.assertIn("timeout", res_v.error or "")
 
         res_c = run_verification_loop(
-            CreatorSubmission(markdown_text="Teste."),
+            CreatorSubmission(markdown_text="Teste.", deliverable_files=(ENTREGA,)),
             CallableVerifier(
                 lambda _p, _s, _r: json.dumps(
                     {

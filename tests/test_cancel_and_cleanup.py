@@ -19,7 +19,7 @@ from verify_bridge.orchestrator import LoopConfig, run_verification_loop
 from verify_bridge.adapters import CallableCreator
 from verify_bridge.web.server import create_server
 
-from tests._helpers import APPROVED, noop_creator_cmd, scripted_agents
+from tests._helpers import APPROVED, ENTREGA, ENTREGA_UPLOAD, noop_creator_cmd, scripted_agents
 
 PY = sys.executable
 SLEEP_30 = [PY, "-c", "import time; time.sleep(30)"]
@@ -104,7 +104,7 @@ class TestRunCancellable(unittest.TestCase):
         threading.Timer(0.3, cancel.set).start()
         started = time.monotonic()
         res = run_verification_loop(
-            CreatorSubmission(markdown_text="Pedido qualquer."),
+            CreatorSubmission(markdown_text="Pedido qualquer.", deliverable_files=(ENTREGA,)),
             CLIVerifier(command=tuple(SLEEP_30), cancel_event=cancel),
             CallableCreator(lambda c, s, r: s),
             config=LoopConfig(cancel_event=cancel),
@@ -153,6 +153,7 @@ class TestWebStopAndCleanup(unittest.TestCase):
             "/api/runs",
             {
                 "markdown": "# Pedido Inicial\nGerar um resumo curto.",
+                "deliverable_files": ENTREGA_UPLOAD,
                 **scripted_agents(Path(self.tmp.name), [APPROVED]),
             },
         )
@@ -173,6 +174,7 @@ class TestWebStopAndCleanup(unittest.TestCase):
             "/api/runs",
             {
                 "markdown": "# Pedido Inicial\nGerar um resumo curto.",
+                "deliverable_files": ENTREGA_UPLOAD,
                 # Comando digitado como na tela, com o caminho do Python entre aspas.
                 "verifier": {"provider": "cli", "cli_cmd": f'"{PY}" -c "import time; time.sleep(30)"'},
                 "creator": {"provider": "cli", "cli_cmd": noop_creator_cmd()},

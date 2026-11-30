@@ -6,3 +6,10 @@ build/
 dist/
 .venv/
 *.zip
+.env
+.env.*
+*.log
+*.bak
+*.pem
+*.key
+resultados-isolamento/

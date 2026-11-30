@@ -10,8 +10,11 @@ Usa os programas oficiais de cada assinatura, que ja guardam o login do usuario:
 Regras de seguranca e de cegueira:
 - As chaves de API conhecidas sao REMOVIDAS do ambiente do processo filho, para
   a cobranca ir para a assinatura e nunca para uma API por engano.
-- O verificador roda numa pasta temporaria isolada, so com os arquivos ja
-  filtrados e renomeados (REF-1.png, OUT-1.png), e so com ferramenta de leitura.
+- O verificador roda numa pasta temporaria, so com os arquivos ja filtrados e
+  renomeados (REF-1.png, OUT-1.png). A pasta sozinha NAO isola: quem impede ler
+  o resto do disco sao as opcoes de cada programa (ver scripts/teste_isolamento.py).
+- Antigravity: o bloqueio observado vem da recusa automatica do modo sem tela e
+  depende das permissoes do usuario. Codex: isolamento ainda nao testado.
 - No Claude Code, `--setting-sources ""` impede que hooks, memorias e CLAUDE.md
   do usuario entrem no contexto do verificador.
 """
@@ -40,6 +43,7 @@ from .models import (
     VerificationReport,
 )
 from .packet import render_raw_packet_text
+from .sanitizer import is_sensitive_path
 
 # ---------------------------------------------------------------------------
 # Catalogo das ferramentas de assinatura
@@ -64,10 +68,15 @@ class SubscriptionTool:
 def _claude_verifier(prompt: str, files: list[str], model: str) -> tuple[list[str], str | None]:
     argv = [
         "claude", "-p",
+        # `--restricted` prende a leitura a pasta temporaria. NAO usar
+        # `--allowedTools Read`: sem caminho, libera ler o computador inteiro.
+        "--restricted",
+        "--strict-mcp-config",
         "--setting-sources", "",
         "--no-session-persistence",
         "--tools", "Read",
-        "--allowedTools", "Read",
+        "--disallowedTools", "mcp__*",
+        "--permission-mode", "dontAsk",
     ]
     if model:
         argv += ["--model", model]
@@ -77,10 +86,14 @@ def _claude_verifier(prompt: str, files: list[str], model: str) -> tuple[list[st
 def _claude_creator(prompt: str, model: str) -> tuple[list[str], str | None]:
     argv = [
         "claude", "-p",
+        # Mesma regra do verificador: sem `--allowedTools`. `acceptEdits` so
+        # aprova sozinho edicoes dentro da pasta de trabalho.
+        "--restricted",
+        "--strict-mcp-config",
         "--setting-sources", "",
         "--no-session-persistence",
         "--tools", "Read,Edit,Write",
-        "--allowedTools", "Read,Edit,Write",
+        "--disallowedTools", "mcp__*",
         "--permission-mode", "acceptEdits",
     ]
     if model:
@@ -372,7 +385,11 @@ class SubscriptionVerifier:
 
 @dataclass(frozen=True)
 class SubscriptionCreator:
-    """Criador usando o programa oficial da assinatura; edita as entregas no lugar."""
+    """Criador usando o programa oficial da assinatura.
+
+    Trabalha numa pasta temporaria com copias. So as entregas voltam para o
+    lugar, e apenas quando o programa termina sem erro.
+    """
 
     tool_id: str
     workdir: Path
@@ -390,26 +407,75 @@ class SubscriptionCreator:
         if shutil.which(tool.binary) is None:
             raise AdapterError(f"{tool.label} nao esta instalado neste computador.")
 
-        def rel(paths: tuple[Path, ...]) -> str:
-            out = []
-            for p in paths:
-                try:
-                    out.append(str(Path(p).resolve().relative_to(self.workdir.resolve())))
-                except ValueError:
-                    out.append(str(p))
-            return ", ".join(out) or "(nenhum)"
+        originals = [Path(p) for p in previous_submission.deliverable_files]
+        if not originals:
+            raise AdapterError("Nenhum arquivo de entrega informado para o criador corrigir.")
 
-        prompt = (
-            f"{CREATOR_DEFAULT_SYSTEM_PROMPT}\n\n"
-            f"{correction.prompt_text}\n\n"
-            f"ARQUIVOS DE ENTREGA (edite estes arquivos diretamente, na pasta atual): "
-            f"{rel(previous_submission.deliverable_files)}\n"
-            f"ARQUIVOS DE REFERENCIA (somente leitura): {rel(previous_submission.reference_files)}\n"
-            "Nao crie arquivos novos alem das entregas. Ao terminar, responda apenas: PRONTO."
-        )
-        argv, stdin_data = tool.build_creator_argv(prompt, self.model)
-        _run_tool(tool, argv, stdin_data, str(self.workdir), self.timeout_seconds, self.cancel_event, "criador")
+        with tempfile.TemporaryDirectory(prefix="verify-bridge-criador-") as tmp:
+            sandbox = Path(tmp)
+            deliverables = _copy_deliverables(originals, sandbox)
+            references = _copy_references(previous_submission.reference_files, sandbox)
+
+            def names(paths: list[Path]) -> str:
+                return ", ".join(p.relative_to(sandbox).as_posix() for p in paths) or "(nenhum)"
+
+            prompt = (
+                f"{CREATOR_DEFAULT_SYSTEM_PROMPT}\n\n"
+                f"{correction.prompt_text}\n\n"
+                f"ARQUIVOS DE ENTREGA (edite estes arquivos diretamente, na pasta atual): "
+                f"{names([copy for _, copy in deliverables])}\n"
+                f"ARQUIVOS DE REFERENCIA (somente leitura): {names(references)}\n"
+                "Nao crie arquivos novos alem das entregas. Ao terminar, responda apenas: PRONTO."
+            )
+            argv, stdin_data = tool.build_creator_argv(prompt, self.model)
+            _run_tool(tool, argv, stdin_data, str(sandbox), self.timeout_seconds, self.cancel_event, "criador")
+            _bring_back(deliverables)
         return previous_submission
+
+
+_REFERENCE_DIR = "_referencias"
+
+
+def _copy_deliverables(originals: list[Path], sandbox: Path) -> list[tuple[Path, Path]]:
+    pairs: list[tuple[Path, Path]] = []
+    used = {_REFERENCE_DIR}
+    for original in originals:
+        if not original.is_file():
+            raise AdapterError(f"Entrega nao encontrada: {original.name}")
+        if is_sensitive_path(original, original.resolve()):
+            raise AdapterError(f"Entrega em arquivo ou pasta sensivel, nao enviada: {original.name}")
+        # Minusculas: no macOS e no Windows "A.txt" e "a.txt" sao o mesmo arquivo.
+        if original.name.lower() in used:
+            raise AdapterError(f"Duas entregas com o mesmo nome: {original.name}")
+        used.add(original.name.lower())
+        copy = sandbox / original.name
+        shutil.copyfile(original, copy)
+        pairs.append((original, copy))
+    return pairs
+
+
+def _copy_references(originals: tuple[Path, ...], sandbox: Path) -> list[Path]:
+    """Referencias ausentes ou sensiveis ficam de fora."""
+    copies: list[Path] = []
+    for index, original in enumerate(map(Path, originals), start=1):
+        if not original.is_file() or is_sensitive_path(original, original.resolve()):
+            continue
+        (sandbox / _REFERENCE_DIR).mkdir(exist_ok=True)
+        copy = sandbox / _REFERENCE_DIR / f"{index}_{original.name}"
+        shutil.copyfile(original, copy)
+        copies.append(copy)
+    return copies
+
+
+def _bring_back(pairs: list[tuple[Path, Path]]) -> None:
+    """Confere todas as entregas antes de gravar qualquer uma."""
+    for original, copy in pairs:
+        if copy.is_symlink() or not copy.is_file():
+            raise AdapterError(f"O criador removeu ou trocou a entrega {original.name}. Nada foi alterado.")
+    for original, copy in pairs:
+        data = copy.read_bytes()
+        if data != original.read_bytes():
+            original.write_bytes(data)
 
 
 def _run_tool(
@@ -438,6 +504,12 @@ def _run_tool(
 
     if proc.returncode != 0:
         detail = ((proc.stderr or "") + "\n" + (proc.stdout or "")).strip()[:400]
+        if "unknown option" in detail.lower() and "--restricted" in detail:
+            # Nunca repetir sem a protecao: melhor falhar e pedir atualizacao.
+            raise AdapterError(
+                f"{tool.label} desatualizado: a verificacao isolada precisa da versao 2.1.248 "
+                f"ou mais nova. No Terminal, rode: claude update ({detail})"
+            )
         if any(k in detail.lower() for k in ("not logged in", "/login", "login", "unauthorized", "authenticate")):
             raise AdapterError(f"{tool.label}: e preciso fazer login. Use o botao 'Entrar' na tela. ({detail})")
         raise AdapterError(f"{tool.label} ({role}) retornou codigo {proc.returncode}: {detail}")

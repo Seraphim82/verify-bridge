@@ -60,6 +60,8 @@ _WEIGHT_MAP: dict[str, CriterionWeight] = {
     "minor": CriterionWeight.DETALHE,
 }
 
+_VERDICT_KEYS = frozenset({"criterios", "criteria", "falhas", "findings", "issues"})
+
 _FENCE_JSON_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 
 
@@ -93,6 +95,14 @@ def evaluate_verifier_response(raw_response: str) -> VerificationReport:
             "JSON do verificador nao contem as chaves esperadas ('criterios' ou 'falhas')."
         )
 
+    # Falha fechada: resposta que nao da para interpretar por inteiro nunca aprova.
+    if raw_findings is not None and not isinstance(raw_findings, list):
+        raise ResponseParseError("Campo 'falhas' deve ser uma lista.")
+    if raw_criteria is not None and not isinstance(raw_criteria, list):
+        raise ResponseParseError("Campo 'criterios' deve ser uma lista.")
+    if raw_findings is None and not raw_criteria:
+        raise ResponseParseError("Resposta sem lista de 'falhas' e sem 'criterios' avaliados.")
+
     criteria = _parse_criteria(raw_criteria, notes)
     criteria_by_id = {c.id: c for c in criteria}
 
@@ -107,6 +117,8 @@ def evaluate_verifier_response(raw_response: str) -> VerificationReport:
     declared_approved = payload.get("aprovado")
     if declared_approved is None:
         declared_approved = payload.get("approved")
+    if declared_approved is False and not findings:
+        raise ResponseParseError("Verificador reprovou sem informar nenhuma falha.")
     if declared_approved is True and has_blocking:
         notes.append(
             "Verificador marcou aprovado=true com falhas bloqueantes; status forcado para reprovado."
@@ -129,17 +141,20 @@ def _extract_json_object(text: str) -> dict[str, Any]:
     if parsed is not None:
         return parsed
 
-    # 2. Tentativa dentro de bloco cercado ```json ... ```
-    for match in _FENCE_JSON_RE.finditer(stripped):
-        parsed = _try_json_dict(match.group(1).strip())
-        if parsed is not None:
-            return parsed
-
-    # 3. Varredura balanceada de objetos JSON no texto
-    for candidate in _iter_balanced_braces(stripped):
+    # 2. Blocos cercados ```json ... ``` e varredura balanceada no texto.
+    candidates = [m.group(1).strip() for m in _FENCE_JSON_RE.finditer(stripped)]
+    candidates.extend(_iter_balanced_braces(stripped))
+    verdicts: list[dict[str, Any]] = []
+    for candidate in candidates:
         parsed = _try_json_dict(candidate)
-        if parsed is not None:
-            return parsed
+        if parsed is not None and _VERDICT_KEYS & parsed.keys() and parsed not in verdicts:
+            verdicts.append(parsed)
+
+    # Dois pareceres diferentes (ex.: JSON copiado da entrega) sao ambiguos.
+    if len(verdicts) > 1:
+        raise ResponseParseError("Resposta com mais de um parecer JSON diferente.")
+    if verdicts:
+        return verdicts[0]
 
     raise ResponseParseError("Nao foi possivel extrair um objeto JSON valido da resposta.")
 
@@ -149,7 +164,7 @@ def _try_json_dict(candidate: str) -> dict[str, Any] | None:
         return None
     try:
         data = json.loads(candidate)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -205,8 +220,8 @@ def _parse_criteria(raw: Any, notes: list[str]) -> list[CriterionResult]:
         weight = _WEIGHT_MAP.get(normalize_label(weight_raw), CriterionWeight.IMPORTANTE)
         passed_val = item.get("atendido")
         if passed_val is None:
-            passed_val = item.get("passed", True)
-        passed = _to_bool(passed_val, default=True)
+            passed_val = item.get("passed")
+        passed = _to_bool(passed_val)
         parsed.append(CriterionResult(id=cid, requirement=req, weight=weight, passed=passed))
     return parsed
 
@@ -225,7 +240,7 @@ def _parse_findings(
     parsed: list[Finding] = []
     for idx, item in enumerate(raw, start=1):
         if not isinstance(item, dict):
-            continue
+            raise ResponseParseError("Cada item de 'falhas' deve ser um objeto JSON.")
 
         fid = str(item.get("id") or f"F{idx}").strip()
         cid_raw = item.get("criterio_id") or item.get("criterion_id")
@@ -237,8 +252,9 @@ def _parse_findings(
         evidence_raw = item.get("evidencia") or item.get("evidence")
         evidence = str(evidence_raw).strip() if evidence_raw else None
 
-        if not (observed or expected or action):
-            continue
+        has_severity = any(item.get(k) for k in ("severidade", "severity", "nivel"))
+        if not (observed or expected or action or has_severity):
+            raise ResponseParseError(f"Falha {fid} sem descricao nem severidade.")
 
         if not action:
             action = f"Ajustar para atender: {expected or observed}"
@@ -338,15 +354,16 @@ def _deduplicate_findings(findings: list[Finding]) -> list[Finding]:
     return unique
 
 
-def _to_bool(value: Any, default: bool = True) -> bool:
+def _to_bool(value: Any) -> bool:
+    """Interpreta 'atendido'. Valor ausente ou ambiguo nunca vira aprovado."""
     if isinstance(value, bool):
         return value
-    if isinstance(value, (int, float)):
+    if isinstance(value, (int, float)) and value in (0, 1):
         return bool(value)
     if isinstance(value, str):
         norm = normalize_label(value)
         if norm in ("true", "sim", "yes", "1", "ok", "aprovado", "atendido"):
             return True
-        if norm in ("false", "nao", "no", "0", "falhou", "reprovado"):
+        if norm in ("false", "nao", "no", "0", "falhou", "reprovado", "nao atendido"):
             return False
-    return default
+    raise ResponseParseError(f"Valor ambiguo em 'atendido': {value!r}")

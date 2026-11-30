@@ -9,6 +9,7 @@ import base64
 import http.client
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -126,6 +127,21 @@ class TestSubscriptionAdapters(unittest.TestCase):
         self.assertEqual(argv[argv.index("--tools") + 1], "Read")
         self.assertNotIn("acceptEdits", argv)
         self.assertNotIn("--bare", argv)
+        # Confinado a pasta temporaria, sem MCP e sem liberar leitura geral.
+        self.assertIn("--restricted", argv)
+        self.assertIn("--strict-mcp-config", argv)
+        self.assertEqual(argv[argv.index("--disallowedTools") + 1], "mcp__*")
+        self.assertEqual(argv[argv.index("--permission-mode") + 1], "dontAsk")
+        self.assertNotIn("--allowedTools", argv)
+        self.assertNotIn("--add-dir", argv)
+
+    def test_old_claude_code_asks_for_update_and_never_drops_protection(self) -> None:
+        falha = subprocess.CompletedProcess([], 1, "", "error: unknown option '--restricted'")
+        with mock.patch("verify_bridge.subscriptions._run_cancellable", return_value=falha) as rodou:
+            with self.assertRaisesRegex(AdapterError, "claude update"):
+                verify_once(self._packet(), SubscriptionVerifier(tool_id="claude"))
+        for chamada in rodou.call_args_list:
+            self.assertIn("--restricted", chamada.args[0])
 
     def test_creator_edits_deliverable_in_place(self) -> None:
         work = Path(self.tmp.name) / "run"

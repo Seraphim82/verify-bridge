@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "verify-bridge": {
+      "command": "python3",
+      "args": ["-m", "verify_bridge", "mcp"]
+    }
+  }
+}

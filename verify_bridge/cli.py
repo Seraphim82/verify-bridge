@@ -98,6 +98,39 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Inicia o servidor sem abrir automaticamente o navegador.",
     )
+
+    # mcp
+    sub.add_parser(
+        "mcp",
+        help="Inicia o servidor MCP via stdio para o agente Criador verificar entregas sem sair da conversa.",
+    )
+
+    # install
+    p_install = sub.add_parser(
+        "install",
+        help="Configura o servidor MCP + Skill do verify-bridge no Antigravity, Claude Code, Codex e Cursor.",
+    )
+    p_install.add_argument(
+        "--target",
+        action="append",
+        choices=("auto", "all", "antigravity", "claude", "codex", "cursor"),
+        help="Agente alvo (pode repetir). Padrao: auto (detecta os instalados).",
+    )
+    p_install.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Apenas mostra o que seria alterado sem modificar arquivos.",
+    )
+    p_install.add_argument(
+        "--uninstall",
+        action="store_true",
+        help="Remove o registro do MCP e a Skill do verify-bridge nos alvos escolhidos.",
+    )
+    p_install.add_argument(
+        "--python",
+        default="",
+        help="Caminho do executavel Python a gravar no MCP (padrao: Python atual).",
+    )
     return parser
 
 
@@ -278,6 +311,43 @@ def _cmd_loop(args: argparse.Namespace) -> int:
     return 0 if result.approved else 2
 
 
+def _cmd_mcp() -> int:
+    from .mcp_server import serve_stdio
+
+    return serve_stdio()
+
+
+def _cmd_install(args: argparse.Namespace) -> int:
+    from .installer import install_targets
+
+    targets = args.target or ["auto"]
+    results = install_targets(
+        targets,
+        python_executable=args.python or None,
+        dry_run=args.dry_run,
+        uninstall=args.uninstall,
+    )
+    if not results:
+        print(
+            "Nenhum agente detectado automaticamente (Antigravity, Claude Code, Codex ou Cursor). "
+            "Use --target antigravity|claude|codex|cursor|all para especificar.",
+            file=sys.stderr,
+        )
+        return 1
+
+    prefix = "[dry-run] " if args.dry_run else ""
+    verb = "Removido" if args.uninstall else "Configurado"
+    for r in results:
+        mcp_state = verb if r.mcp_changed else "sem alteracao"
+        skill_state = verb if r.skill_changed else "sem alteracao"
+        print(f"{prefix}{r.label}:")
+        print(f"  MCP   ({mcp_state}): {r.mcp_path}")
+        print(f"  Skill ({skill_state}): {r.skill_path}")
+    if not args.dry_run and not args.uninstall:
+        print("\nPronto! Reinicie o agente (ou recarregue os servidores MCP) para usar o verify-bridge na conversa.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -292,6 +362,10 @@ def main(argv: list[str] | None = None) -> int:
             from .web import run_ui
 
             return run_ui(host=args.host, port=args.port, open_browser=not args.no_browser)
+        if args.command == "mcp":
+            return _cmd_mcp()
+        if args.command == "install":
+            return _cmd_install(args)
     except VerifyBridgeError as exc:
         print(f"Erro: {exc}", file=sys.stderr)
         return 1

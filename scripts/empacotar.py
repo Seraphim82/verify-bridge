@@ -22,8 +22,8 @@ RAIZ = Path(__file__).resolve().parent.parent
 PASTA_NO_ZIP = "verify-bridge"
 
 # Arquivos comuns aos tres pacotes.
-COMUNS_PASTAS = ("verify_bridge", "tests", "examples")
-COMUNS_ARQUIVOS = ("pyproject.toml", "README.md", "MANUAL-DE-UTILIZACAO.md", "LICENSE")
+COMUNS_PASTAS = ("verify_bridge", "skills", "tests", "examples")
+COMUNS_ARQUIVOS = ("pyproject.toml", "plugin.json", "mcp_config.json", "README.md", "MANUAL-DE-UTILIZACAO.md", "LICENSE")
 IGNORAR = {"__pycache__", ".DS_Store"}
 
 SISTEMAS = {

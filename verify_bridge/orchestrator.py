@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import threading
+from pathlib import Path
 from typing import Callable, Protocol
 
 from .evaluator import evaluate_verifier_response
 from .feedback import build_correction_prompt
 from .models import (
+    ArtifactRole,
     CorrectionPrompt,
     CreatorSubmission,
     IterationRecord,
@@ -84,6 +86,7 @@ def verify_once(
 ) -> tuple[VerificationPacket, SanitizationReport, VerificationReport, CorrectionPrompt]:
     """Executa uma rodada completa: coleta -> sanitiza -> verifica -> gera feedback."""
     packet, sanitization = collect_and_sanitize(submission, config=sanitizer_config)
+    _require_deliverable(packet, sanitization)
     report = _invoke_verifier_with_retry(
         verifier=verifier,
         packet=packet,
@@ -133,6 +136,7 @@ def run_verification_loop(
         _emit_status(cfg, "sanitizing", step, f"Rodada {step}: sanitizando entrada...")
         try:
             packet, sanitization = collect_and_sanitize(submission, config=cfg.sanitizer)
+            _require_deliverable(packet, sanitization)
         except VerifyBridgeError as exc:
             return LoopResult(
                 approved=False,
@@ -273,6 +277,16 @@ def run_verification_loop(
         iterations=tuple(iterations),
         final_report=last_report,
         final_correction_prompt=last_correction,
+    )
+
+
+def _require_deliverable(packet: VerificationPacket, audit: SanitizationReport) -> None:
+    """Sem entrega valida nao ha o que verificar, entao nada pode ser aprovado."""
+    if any(a.role is ArtifactRole.DELIVERABLE for a in packet.artifacts):
+        return
+    motivos = "; ".join(f"{Path(r.path).name}: {r.reason}" for r in audit.rejected_files)
+    raise VerifyBridgeError(
+        "Nenhuma entrega valida para verificar." + (f" Bloqueados: {motivos}" if motivos else "")
     )
 
 
