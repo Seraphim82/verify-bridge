@@ -133,7 +133,9 @@ class TestWebStopAndCleanup(unittest.TestCase):
     def _post(self, path: str, body: dict | None = None) -> tuple[int, dict]:
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         raw = json.dumps(body).encode("utf-8") if body is not None else None
-        headers = {"Content-Type": "application/json"} if body is not None else {}
+        headers = {"X-Verify-Bridge-Token": self.server.token}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
         conn.request("POST", path, body=raw, headers=headers)
         resp = conn.getresponse()
         data = resp.read()

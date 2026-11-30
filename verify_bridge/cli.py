@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -125,6 +126,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--uninstall",
         action="store_true",
         help="Remove o registro do MCP e a Skill do verify-bridge nos alvos escolhidos.",
+    )
+    p_install.add_argument(
+        "--allow-dir",
+        action="append",
+        metavar="PASTA",
+        help=(
+            "Pasta de onde o MCP pode enviar arquivos a outra IA (pode repetir; substitui a lista). "
+            "Sem este parametro, a lista ja gravada e mantida."
+        ),
     )
     p_install.add_argument(
         "--python",
@@ -326,6 +336,7 @@ def _cmd_install(args: argparse.Namespace) -> int:
         python_executable=args.python or None,
         dry_run=args.dry_run,
         uninstall=args.uninstall,
+        allowed_dirs=args.allow_dir,
     )
     if not results:
         print(
@@ -343,6 +354,14 @@ def _cmd_install(args: argparse.Namespace) -> int:
         print(f"{prefix}{r.label}:")
         print(f"  MCP   ({mcp_state}): {r.mcp_path}")
         print(f"  Skill ({skill_state}): {r.skill_path}")
+        if args.uninstall:
+            continue
+        pastas = [p for p in r.allowed_dirs.split(os.pathsep) if p]
+        if not pastas:
+            print("  Pastas do MCP: nenhuma, entao nenhum arquivo sera enviado. Use --allow-dir PASTA.")
+        for pasta in pastas:
+            aviso = "" if Path(pasta).is_dir() else "  (aviso: essa pasta ainda nao existe)"
+            print(f"  Pasta do MCP: {pasta}{aviso}")
     if not args.dry_run and not args.uninstall:
         print("\nPronto! Reinicie o agente (ou recarregue os servidores MCP) para usar o verify-bridge na conversa.")
     return 0

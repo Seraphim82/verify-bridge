@@ -44,6 +44,8 @@ Baixe o pacote do seu sistema: `verify-bridge-windows-….zip`, `verify-bridge-m
 1. Dê duplo clique em **`Abrir-Mac.command`**.
 2. Se o macOS avisar sobre arquivo baixado da internet, clique com o botão direito → **Abrir** (ou rode no Terminal: `python3 -m verify_bridge ui`).
 
+> **Senha da tela:** o endereço aberto traz no final uma senha, nova a cada abertura. Abrir só `http://127.0.0.1:8765` mostra "Acesso negado". Se fechar a aba, copie o endereço **completo** mostrado no terminal e não o compartilhe. Isso vale para os três sistemas.
+
 > **Importante:** mantenha a janela do terminal aberta enquanto estiver usando a tela no navegador. Para encerrar o servidor, feche o terminal ou aperte `Ctrl + C`.
 
 ---
@@ -221,6 +223,7 @@ python3 -m unittest discover -s tests -t . -v
 |---|---|
 | **"Python 3.10 ou superior não encontrado"** (Windows) | Instale Python 3.10+ em python.org marcando *"Add Python to PATH"* e reabra o `.bat`. |
 | **Permissão negada no Linux/Mac** | Rode `chmod +x Abrir-Linux.sh` (ou `chmod +x Abrir-Mac.command`) no terminal. |
+| **"Acesso negado" na tela** | Copie o endereço completo mostrado no terminal (com a parte depois de `#`) e abra na mesma aba. Se o programa foi reaberto, a senha antiga não vale mais. |
 | **Porta 8765 já em uso** | O Verify Bridge escolhe outra porta livre automaticamente e mostra o endereço no terminal. |
 | **Arquivo foi rejeitado na auditoria** | Verifique se não é código-fonte (bloqueado de propósito), se não está vazio (0 bytes) ou se não é um arquivo renomeado com extensão errada (ex.: texto salvo como `.png`). |
 | **Erro de chave de API** | Confira se colou a chave no provedor certo ou se definiu `GEMINI_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`. |

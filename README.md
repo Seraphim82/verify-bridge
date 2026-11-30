@@ -67,7 +67,10 @@ Mantem a **IA Criadora dentro da conversa viva** (com todo o contexto, decisoes 
 cd verify-bridge
 python3 -m verify_bridge install          # detecta e configura Antigravity, Claude Code, Codex e Cursor
 python3 -m verify_bridge install --dry-run # opcional: mostra o que sera alterado sem gravar nada
+python3 -m verify_bridge install --allow-dir ~/MeusProjetos  # pastas de onde o MCP pode enviar arquivos
 ```
+
+**Pastas do MCP:** o agente so consegue enviar arquivos que estejam nas pastas que **voce** liberar com `--allow-dir` (repita para varias; a nova lista substitui a anterior, e reinstalar sem o parametro a mantem). Sem nenhuma pasta, nenhum arquivo e enviado; so texto passado direto. Atalhos que saem da pasta sao bloqueados, e o disco ou a pasta pessoal inteira nao sao aceitos. Para o Antigravity verificar o que ele gera, libere tambem a pasta `brain` dele (ex.: `~/.gemini/antigravity/brain`). O limite vale para o envio pelo MCP; ele nao restringe o que o proprio agente le ou grava no computador.
 
 O registro aponta para esta pasta: se mover ou renomear, rode o `install` de novo. Quem preferir pode instalar antes com `pip install .` (em um ambiente virtual) e rodar o mesmo comando.
 
@@ -91,7 +94,7 @@ python3 -m verify_bridge install --uninstall
 cd verify-bridge   # a pasta extraida do .zip ou clonada
 python3 -m verify_bridge ui
 ```
-Abre automaticamente em `http://127.0.0.1:8765`, onde voce linka a **IA 1 (Criadora)** e a **IA 2 (Verificadora)** (assinatura Claude/Google/ChatGPT sem chave de API, Modo Chat, APIs Gemini/OpenAI/Ollama/Claude ou CLI local), envia o `.md` + arquivos e acompanha as rodadas ao vivo.
+Abre automaticamente o navegador em `http://127.0.0.1:8765`, com uma senha no final do endereco (nova a cada abertura). Se fechar a aba, copie o endereco **completo** mostrado no Terminal e nao o compartilhe. Na tela voce linka a **IA 1 (Criadora)** e a **IA 2 (Verificadora)** (assinatura Claude/Google/ChatGPT sem chave de API, Modo Chat, APIs Gemini/OpenAI/Ollama/Claude ou CLI local), envia o `.md` + arquivos e acompanha as rodadas ao vivo.
 
 ### Via Terminal (CLI)
 

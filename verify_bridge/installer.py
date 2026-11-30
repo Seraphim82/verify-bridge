@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .allowed_dirs import ALLOWED_DIRS_ENV, is_too_broad
 from .models import VerifyBridgeError
 
 SERVER_KEY = "verify-bridge"
@@ -98,6 +99,7 @@ class TargetActionResult:
     mcp_changed: bool
     skill_changed: bool
     note: str = ""
+    allowed_dirs: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -110,6 +112,7 @@ class TargetActionResult:
             "mcp_changed": self.mcp_changed,
             "skill_changed": self.skill_changed,
             "note": self.note,
+            "allowed_dirs": self.allowed_dirs,
         }
 
 
@@ -150,16 +153,56 @@ def build_mcp_server_entry(
     *,
     python_executable: str | None = None,
     repo_root: Path | None = None,
+    allowed_dirs: str = "",
 ) -> dict[str, Any]:
     py = python_executable or sys.executable
     root = (repo_root or default_repo_root()).resolve()
+    env = {"PYTHONPATH": str(root)}
+    if allowed_dirs:
+        env[ALLOWED_DIRS_ENV] = allowed_dirs
     return {
         "command": str(py),
         "args": ["-m", "verify_bridge", "mcp"],
-        "env": {
-            "PYTHONPATH": str(root),
-        },
+        "env": env,
     }
+
+
+def _normalize_allowed_dirs(folders: list[str] | tuple[str, ...]) -> str:
+    """Valida as pastas pedidas pelo dono antes de gravar qualquer configuracao."""
+    result: list[str] = []
+    for item in folders:
+        if not item.strip() or os.pathsep in item:
+            raise VerifyBridgeError(f"Pasta invalida em --allow-dir: '{item}'.")
+        path = Path(item.strip()).expanduser().resolve()
+        if is_too_broad(path):
+            raise VerifyBridgeError(
+                f"Pasta ampla demais: {path}. Escolha pastas especificas, nunca o disco "
+                "ou a pasta pessoal inteira."
+            )
+        if path.is_file():
+            raise VerifyBridgeError(f"--allow-dir precisa ser uma pasta, nao um arquivo: {path}")
+        if str(path) not in result:
+            result.append(str(path))
+    return os.pathsep.join(result)
+
+
+def _current_allowed_dirs(mcp_path: Path, mcp_format: str) -> str:
+    """Lista ja gravada neste agente, para reinstalar sem perder a escolha do dono."""
+    if not mcp_path.is_file():
+        return ""
+    text = mcp_path.read_text(encoding="utf-8")
+    try:
+        if mcp_format == "json":
+            value = json.loads(text)["mcpServers"][SERVER_KEY]["env"][ALLOWED_DIRS_ENV]
+        else:
+            table = re.search(
+                rf"^\[mcp_servers\.{re.escape(SERVER_KEY)}\.env\][^\n]*\n((?:(?!\[)[^\n]*\n?)*)", text, re.M
+            )
+            line = re.search(rf'^{ALLOWED_DIRS_ENV}\s*=\s*("(?:[^"\\]|\\.)*")', table.group(1), re.M)
+            value = json.loads(line.group(1))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return ""  # arquivo invalido e tratado na hora de gravar
+    return value if isinstance(value, str) else ""
 
 
 def _toml_quote(value: str) -> str:
@@ -169,7 +212,7 @@ def _toml_quote(value: str) -> str:
 
 def _render_codex_toml_block(entry: dict[str, Any]) -> str:
     args_str = ", ".join(_toml_quote(str(a)) for a in entry["args"])
-    py_path = _toml_quote(str(entry["env"]["PYTHONPATH"]))
+    env_lines = [f"{key} = {_toml_quote(str(value))}" for key, value in entry["env"].items()]
     return "\n".join(
         [
             TOML_BEGIN,
@@ -178,7 +221,7 @@ def _render_codex_toml_block(entry: dict[str, Any]) -> str:
             f"args = [{args_str}]",
             "",
             f"[mcp_servers.{SERVER_KEY}.env]",
-            f"PYTHONPATH = {py_path}",
+            *env_lines,
             TOML_END,
         ]
     )
@@ -378,6 +421,7 @@ def install_targets(
     dry_run: bool = False,
     uninstall: bool = False,
     which_fn: Any = shutil.which,
+    allowed_dirs: list[str] | tuple[str, ...] | None = None,
 ) -> list[TargetActionResult]:
     """Instala ou remove o MCP + Skill nos agentes escolhidos."""
     home = (home_dir or Path.home()).resolve()
@@ -409,7 +453,7 @@ def install_targets(
     if not resolved_ids:
         return []
 
-    entry = build_mcp_server_entry(python_executable=python_executable, repo_root=root)
+    requested_dirs = _normalize_allowed_dirs(allowed_dirs) if allowed_dirs else None
     skill_src = None if uninstall else find_skill_source(root)
 
     results: list[TargetActionResult] = []
@@ -417,6 +461,12 @@ def install_targets(
         spec = TARGET_SPECS[tid]
         mcp_path = home.joinpath(*spec.mcp_rel_path)
         skill_path = home.joinpath(*spec.skill_rel_path)
+        dirs = ""
+        if not uninstall:
+            dirs = requested_dirs or _current_allowed_dirs(mcp_path, spec.mcp_format)
+        entry = build_mcp_server_entry(
+            python_executable=python_executable, repo_root=root, allowed_dirs=dirs
+        )
 
         if uninstall:
             mcp_changed = (
@@ -446,6 +496,7 @@ def install_targets(
                 skill_path=skill_path,
                 mcp_changed=mcp_changed,
                 skill_changed=skill_changed,
+                allowed_dirs=dirs,
             )
         )
     return results

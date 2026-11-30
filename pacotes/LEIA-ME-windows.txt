@@ -12,7 +12,9 @@ COMO ABRIR
 2. Entre na pasta "verify-bridge" e de duplo clique em:  Abrir-Windows.bat
 3. Se o Windows mostrar "O Windows protegeu o computador", clique em
    "Mais informacoes" -> "Executar assim mesmo".
-4. O navegador abre em http://127.0.0.1:8765
+4. O navegador abre sozinho em http://127.0.0.1:8765, com uma senha no
+   final do endereco (nova a cada abertura). Se fechar a aba, copie o
+   endereco COMPLETO mostrado na janela do terminal. Nao compartilhe.
    Deixe a janela preta aberta enquanto usa. Para encerrar, feche-a.
 
 Alternativa no Prompt/PowerShell dentro da pasta:
@@ -33,17 +35,19 @@ Funciona com Antigravity, Claude Code, Codex e Cursor.
 1. Deixe a pasta "verify-bridge" no lugar definitivo.
 2. No Prompt/PowerShell, dentro da pasta, veja o que sera alterado:
        py -3 -m verify_bridge install --dry-run
-3. Se estiver de acordo:
-       py -3 -m verify_bridge install
+3. Se estiver de acordo, instale dizendo de quais pastas o MCP pode
+   enviar arquivos para a outra IA (repita --allow-dir para varias):
+       py -3 -m verify_bridge install --allow-dir "C:\Users\SeuNome\MeusProjetos"
+   Sem nenhuma pasta, nenhum arquivo e enviado. Nao libere pastas com
+   documentos sensiveis. Para trocar a lista, rode de novo com a nova.
 4. Reinicie o agente e peca na conversa:
        "Manda para verificacao cega no verify-bridge"
 Se mover ou renomear a pasta, rode o install de novo.
 Para remover:  py -3 -m verify_bridge install --uninstall
 Com Claude como verificadora, atualize o Claude Code (claude update);
 e preciso a versao 2.1.248 ou mais nova.
-Atencao: pelo MCP, o agente pode pedir a verificacao de arquivos de
-outras pastas do computador (segredos conhecidos sao bloqueados).
-Confira o que ele envia e nao autorize chamadas sem olhar.
+Com o Antigravity, libere tambem a pasta "brain" dele, em que ficam
+as entregas geradas (ex.: ~/.gemini/antigravity/brain).
 
 CONFERIR SE ESTA TUDO CERTO (opcional)
 --------------------------------------

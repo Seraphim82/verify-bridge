@@ -291,6 +291,9 @@ class SanitizerConfig:
     # Quando True, so aceita arquivos dentro de `base_dir` (apos resolver links
     # simbolicos e `..`). Usado pela interface web, onde o MD vem do navegador.
     confine_to_base_dir: bool = False
+    # Quando definido, so aceita arquivos dentro destas pastas, qualquer que seja
+    # a `base_dir`. Usado pelo MCP, onde quem escolhe os caminhos e o agente.
+    allowed_dirs: tuple[Path, ...] | None = None
 
 
 @dataclass
@@ -383,8 +386,14 @@ def collect_and_sanitize(
     all_outs = _merge_paths(submission.deliverable_files, md_out_paths, resolved_base)
 
     if cfg.confine_to_base_dir:
-        all_refs = _confine_paths(all_refs, resolved_base, ArtifactRole.REFERENCE, rejected_files)
-        all_outs = _confine_paths(all_outs, resolved_base, ArtifactRole.DELIVERABLE, rejected_files)
+        bases, motivo = (resolved_base,), "fora da pasta permitida"
+        all_refs = _confine_paths(all_refs, bases, ArtifactRole.REFERENCE, rejected_files, motivo)
+        all_outs = _confine_paths(all_outs, bases, ArtifactRole.DELIVERABLE, rejected_files, motivo)
+
+    if cfg.allowed_dirs is not None:
+        motivo = "fora das pastas permitidas (o dono define com: install --allow-dir PASTA)"
+        all_refs = _confine_paths(all_refs, cfg.allowed_dirs, ArtifactRole.REFERENCE, rejected_files, motivo)
+        all_outs = _confine_paths(all_outs, cfg.allowed_dirs, ArtifactRole.DELIVERABLE, rejected_files, motivo)
 
     artifacts: list[Artifact] = []
     artifacts.extend(_validate_artifacts(all_refs, ArtifactRole.REFERENCE, cfg, rejected_files))
@@ -602,22 +611,24 @@ def _merge_paths(
 
 def _confine_paths(
     paths: list[Path],
-    base_dir: Path,
+    base_dirs: tuple[Path, ...],
     role: ArtifactRole,
     rejected: list[RejectedFile],
+    reason: str,
 ) -> list[Path]:
-    """Rejeita caminhos que escapam de `base_dir` (absolutos, `..` ou symlinks)."""
-    base = base_dir.resolve()
+    """Rejeita caminhos que escapam das pastas (absolutos, `..` ou symlinks)."""
+    bases = [base.resolve() for base in base_dirs]
     kept: list[Path] = []
     for path in paths:
         try:
-            inside = path.resolve(strict=False).is_relative_to(base)
+            real = path.resolve(strict=False)
+            inside = any(real.is_relative_to(base) for base in bases)
         except (OSError, RuntimeError, ValueError):
             inside = False
         if inside:
             kept.append(path)
         else:
-            rejected.append(RejectedFile(str(path), role, "fora da pasta permitida"))
+            rejected.append(RejectedFile(str(path), role, reason))
     return kept
 
 

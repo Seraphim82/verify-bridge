@@ -31,6 +31,7 @@ from .adapters import (
     GeminiVerifier,
     OpenAICompatibleVerifier,
 )
+from .allowed_dirs import owner_allowed_dirs
 from .endpoints import ALLOWED_HOSTS_ENV, agent_url_allowed, env_key_allowed
 from .models import (
     AdapterError,
@@ -416,7 +417,10 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                 },
                 "base_dir": {
                     "type": "string",
-                    "description": "Pasta base para resolver caminhos relativos de reference_files e deliverable_files.",
+                    "description": (
+                        "Pasta base para resolver caminhos relativos de reference_files e deliverable_files. "
+                        "Nao amplia as pastas permitidas pelo dono (veja verify_status)."
+                    ),
                 },
                 "allow_structured": {
                     "type": "boolean",
@@ -575,7 +579,8 @@ class MCPServer:
 
     def _tool_verify_status(self, args: dict[str, Any]) -> dict[str, Any]:
         refresh = _arg_bool(args, "refresh")
-        return _available_verifiers(refresh=refresh, status_checker=self._status_checker)
+        status = _available_verifiers(refresh=refresh, status_checker=self._status_checker)
+        return {**status, "allowed_dirs": [str(p) for p in owner_allowed_dirs()]}
 
     def _tool_verify_reset_session(self, args: dict[str, Any]) -> dict[str, Any]:
         sid = args.get("session_id")
@@ -635,9 +640,12 @@ class MCPServer:
 
         iteration_num = self.sessions.next_iteration(session_id, reset=reset_session)
         markdown_text = _build_submission_markdown(request_text, criteria_raw)
-        sanitizer_cfg = SanitizerConfig(allow_structured_outputs=allow_structured)
-
         with tempfile.TemporaryDirectory(prefix="verify-bridge-mcp-") as tmp:
+            # Alem das pastas do dono, so a temporaria onde gravamos `deliverable_text`.
+            sanitizer_cfg = SanitizerConfig(
+                allow_structured_outputs=allow_structured,
+                allowed_dirs=(*owner_allowed_dirs(), Path(tmp).resolve()),
+            )
             final_out_paths = list(out_paths)
             if deliverable_text and deliverable_text.strip():
                 tmp_out = Path(tmp) / "entrega_texto.txt"
@@ -729,6 +737,12 @@ def _format_status_summary(payload: dict[str, Any]) -> str:
     for item in payload.get("subscriptions", []):
         flag = "PRONTO" if (item.get("installed") and item.get("logged_in")) else "indisponivel"
         lines.append(f"- sub_{item['id']} ({item['label']}): {flag} — {item.get('detail', '')}")
+    lines.append("")
+    pastas = payload.get("allowed_dirs") or []
+    lines.append("Pastas permitidas para envio de arquivos (definidas pelo dono):")
+    lines.extend(f"- {pasta}" for pasta in pastas)
+    if not pastas:
+        lines.append("- (nenhuma: so deliverable_text funciona; o dono define com install --allow-dir PASTA)")
     lines.append("")
     lines.append("APIs no ambiente:")
     for name, ok in payload.get("env_apis", {}).items():

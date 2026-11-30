@@ -7,10 +7,11 @@ Atualizado em 30/11/2026. Versão 0.4.0.
 - Revisão de segurança (passo 5 do ebook Vibe Coding) e correções. Detalhes em `ERROS.md`.
 - Documentação de manutenção (passo 6).
 - Commit `93cd07b` enviado ao GitHub (`git push` feito).
-- Revisão cruzada do Antigravity antes da release: itens conferidos, etapas 1 (correções) e 2 (preparação da versão) feitas, ainda sem commit. Detalhes em `ERROS.md`.
+- Revisão cruzada do Antigravity antes da release: itens conferidos, etapas 1 (correções) e 2 (preparação da versão) no commit `9a48f6c`; etapa 3 (pastas permitidas no MCP e senha da tela, aprovada em 30/11) feita, ainda sem commit. Detalhes em `ERROS.md`.
 
 ## Testes
-- 104 testes passando em Linux com Python 3.10 (93 anteriores + 11 em `tests/test_prerelease.py`).
+- 123 testes passando em Linux com Python 3.10 (93 anteriores + 11 em `tests/test_prerelease.py` + 19 em `tests/test_acesso.py`).
+- Etapa 3: tela testada em Chromium sem janela (13 verificações, 8 rodadas: com e sem senha, filtro, ciclo no Modo Chat, imagens, download, parar, console sem erros); MCP registrado pelo `install` bloqueou arquivo de fora, mesmo com `base_dir="/"`.
 - `pip install .` real em ambiente virtual (Linux): `install` configurou o Claude Code em uma pasta de teste e o servidor MCP registrado respondeu. Na versão `93cd07b` o mesmo teste falhava.
 - Pacotes linux, mac e windows extraídos e testados (todos em Linux).
 - Tela aberta em navegador (Chromium): ciclo no Modo Chat aprovado, sem erro no console.
@@ -19,16 +20,16 @@ Atualizado em 30/11/2026. Versão 0.4.0.
 ## Pendências (por prioridade)
 | Gravidade | Item |
 |---|---|
-| Média | A tela aceita o provedor "CLI" (executa o comando digitado) e a API local não tem senha. Há bloqueio de sites externos, mas outro programa ou usuário da máquina pode chamá-la. Proposta (aguarda decisão): token por sessão entregue fora da página (ex.: na URL aberta ao iniciar), exigido também nas consultas de resultado. Muda o fluxo. |
-| Média | Via MCP, textos, imagens e PDFs de qualquer pasta não sensível podem ser enviados. Proposta (aguarda decisão): lista de pastas definida pelo dono, que o agente não amplia; `base_dir` não serve porque quem escolhe é o agente. Considerar onde o Antigravity salva entregas. O filtro de segredos olha nome e pasta, não o conteúdo. |
+| Baixa | Senha da tela: protege contra quem não tem acesso aos seus processos. Um programa rodando como o seu usuário ainda pode obtê-la, e o endereço pode aparecer por um instante na lista de processos ao abrir o navegador. |
+| Baixa | Pastas do MCP limitam o envio pela ponte, não o agente: um agente com acesso aos seus arquivos poderia copiar um arquivo para uma pasta liberada ou editar a própria configuração. A skill manda não fazer isso, mas é instrução, não trava. |
 | Baixa | O MCP atende um pedido por vez: não responde `ping` nem cancela durante a verificação. |
 | Baixa | Os conectores reabrem os arquivos na hora do envio: um arquivo trocado depois da checagem não é checado de novo. |
 | Baixa | `plugin.json` e `mcp_config.json` usam `python3` sem `PYTHONPATH` (problema no Windows). |
 | Baixa | GitHub Actions fixadas por versão, não por SHA. |
 
 ## Próxima fase
-1. Commit e `git push` das etapas 1 e 2; conferir o CI nos 3 sistemas (o do `93cd07b`, execução #21, passou).
-2. Decidir a etapa 3 (pastas permitidas no MCP e senha da tela).
+1. Commit e `git push` da etapa 3; conferir o CI nos 3 sistemas (o do `93cd07b`, execução #21, passou).
+2. No Mac: rodar `install --allow-dir ...` (sem isso o MCP não envia arquivos), reiniciar os agentes e testar uma verificação real pelo MCP e a tela.
 3. Na hora da release: gerar os pacotes (`python3 scripts/empacotar.py`; os de `dist/` ainda são anteriores à 0.4.0), apagar `REVISAO-V0.4.0-PARA-CLAUDE.md` (temporário, fora do git), criar a tag `v0.4.0` e publicar. Até lá, os links "latest" do README apontam para a release anterior.
 
 ## Teste de isolamento (30/11/2026, rodado no Mac)

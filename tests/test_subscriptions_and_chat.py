@@ -209,7 +209,10 @@ class TestChatMode(unittest.TestCase):
     def _req(self, method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         raw = json.dumps(body).encode() if body is not None else None
-        conn.request(method, path, body=raw, headers={"Content-Type": "application/json"} if raw else {})
+        headers = {"X-Verify-Bridge-Token": self.server.token}
+        if raw:
+            headers["Content-Type"] = "application/json"
+        conn.request(method, path, body=raw, headers=headers)
         resp = conn.getresponse()
         data = resp.read()
         conn.close()
@@ -253,7 +256,7 @@ class TestChatMode(unittest.TestCase):
 
         # O arquivo para anexar no chat pode ser baixado pela tela.
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
-        conn.request("GET", req["files"][0]["url"])
+        conn.request("GET", f'{req["files"][0]["url"]}?t={self.server.token}')
         resp = conn.getresponse()
         self.assertEqual(resp.status, 200)
         self.assertTrue(resp.read().startswith(b"\x89PNG"))
@@ -299,7 +302,7 @@ class TestChatMode(unittest.TestCase):
         self.assertEqual(v2["role"], "verifier")
         it2_out = [f for f in v2["files"] if f["name"] == "OUT-1.png"][0]
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
-        conn.request("GET", it2_out["url"])
+        conn.request("GET", f'{it2_out["url"]}?t={self.server.token}')
         self.assertEqual(conn.getresponse().read(), new_png)
         conn.close()
 
@@ -333,7 +336,8 @@ class TestChatMode(unittest.TestCase):
     def test_cross_site_cannot_trigger_login(self) -> None:
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         conn.request("POST", "/api/subscriptions/claude/login", body=b"{}",
-                     headers={"Content-Type": "application/json", "Origin": "https://site-malicioso.example"})
+                     headers={"Content-Type": "application/json", "Origin": "https://site-malicioso.example",
+                              "X-Verify-Bridge-Token": self.server.token})
         self.assertEqual(conn.getresponse().status, 403)
         conn.close()
 

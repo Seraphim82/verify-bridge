@@ -86,11 +86,13 @@ class TestNoFalseApproval(_Temp):
         ok = self.dir / "a.txt"
         ok.write_text("oi", encoding="utf-8")
         server = MCPServer(verifier_factory=lambda *a, **k: ("fake", CallableVerifier(lambda *a: APPROVED)))
-        result = server._call_tool(
-            "verify_delivery",
-            {"request": "x", "deliverable_files": [str(ok), str(self.dir / "faltou.png")]},
-        )
+        with mock.patch.dict("os.environ", {"VERIFY_BRIDGE_ALLOWED_DIRS": str(self.dir)}):
+            result = server._call_tool(
+                "verify_delivery",
+                {"request": "x", "deliverable_files": [str(ok), str(self.dir / "faltou.png")]},
+            )
         self.assertTrue(result["isError"])
+        self.assertNotIn("a.txt:", result["content"][0]["text"])
         self.assertIn("faltou.png", result["content"][0]["text"])
 
     def test_prompt_do_verificador_trata_artefato_como_dado(self) -> None:
@@ -237,7 +239,10 @@ class TestWebHardening(_Temp):
     def _req(self, method: str, path: str, body: bytes | None = None):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
         self.addCleanup(conn.close)
-        conn.request(method, path, body, {"Content-Type": "application/json"} if body else {})
+        headers = {"X-Verify-Bridge-Token": self.server.token}
+        if body:
+            headers["Content-Type"] = "application/json"
+        conn.request(method, path, body, headers)
         resp = conn.getresponse()
         return resp.status, resp.headers, resp.read()
 

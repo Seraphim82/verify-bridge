@@ -7,6 +7,7 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import tempfile
 import threading
@@ -45,6 +46,8 @@ from ..sanitizer import SanitizerConfig, collect_and_sanitize
 from .. import subscriptions
 
 SUBSCRIPTION_PREFIX = "sub_"
+TOKEN_HEADER = "X-Verify-Bridge-Token"
+PUBLIC_PATHS = frozenset({"/", "/index.html"})  # alem destes, so /static/ abre sem senha
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 SAFE_FILENAME_RE = re.compile(r"[^a-zA-Z0-9._-]+")
@@ -113,6 +116,9 @@ class VerifyBridgeServer(ThreadingHTTPServer):
         session_retention_seconds: float = SESSION_RETENTION_SECONDS,
     ) -> None:
         super().__init__(server_address, _RequestHandler)
+        # Senha desta abertura. Nunca vai dentro de uma pagina ou resposta: so no
+        # fragmento do endereco que o proprio programa abre e mostra no Terminal.
+        self.token = secrets.token_urlsafe(32)
         self.session_retention_seconds = session_retention_seconds
         self._sessions_lock = threading.Lock()
         self._sessions: dict[str, RunSession] = {}
@@ -214,13 +220,37 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self._send_json({"error": "Origem nao permitida."}, HTTPStatus.FORBIDDEN)
         return False
 
+    def _is_authorized(self, parsed: urllib.parse.ParseResult) -> bool:
+        """Exige a senha: no cabecalho ou, so para eventos e arquivos, no endereco."""
+        given = self.headers.get(TOKEN_HEADER) or ""
+        parts = [p for p in parsed.path.split("/") if p]
+        # EventSource, <img> e download nao conseguem enviar cabecalho.
+        url_token_ok = (
+            self.command == "GET"
+            and parts[:2] == ["api", "runs"]
+            and ((len(parts) == 4 and parts[3] == "events") or (len(parts) == 5 and parts[3] == "files"))
+        )
+        if not given and url_token_ok:
+            given = urllib.parse.parse_qs(parsed.query).get("t", [""])[0]
+        if secrets.compare_digest(given.encode("utf-8", "replace"), self.server.token.encode("ascii")):
+            return True
+        self._send_json(
+            {"error": "Acesso negado. Abra a tela pelo endereço completo mostrado no Terminal."},
+            HTTPStatus.UNAUTHORIZED,
+        )
+        return False
+
     def do_GET(self) -> None:
         if not self._host_is_allowed():
             return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
-        if path == "/" or path == "/index.html":
+        # Negado por padrao: tudo que nao e a pagina ou arquivo estatico pede senha.
+        if not (path in PUBLIC_PATHS or path.startswith("/static/")) and not self._is_authorized(parsed):
+            return
+
+        if path in PUBLIC_PATHS:
             self._serve_static_file(STATIC_DIR / "index.html")
             return
 
@@ -306,6 +336,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
             return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if not self._is_authorized(parsed):
+            return
 
         if path == "/api/preview":
             body = self._read_json_body()
@@ -852,8 +884,10 @@ def run_ui(host: str = "127.0.0.1", port: int = 8765, *, open_browser: bool = Tr
     if server is None:
         raise RuntimeError("Nao foi possivel iniciar o servidor local.")
 
-    url = f"http://{host}:{chosen_port}"
+    # Depois do '#', o navegador nao envia o trecho ao servidor.
+    url = f"http://{host}:{chosen_port}/#t={server.token}"
     print(f"Verify Bridge aberto em: {url}")
+    print("Use o endereco completo acima. Ele vale so enquanto esta janela estiver aberta; nao compartilhe.")
     print("Pressione Ctrl+C para encerrar.")
     if open_browser:
         threading.Timer(0.35, lambda: webbrowser.open(url)).start()

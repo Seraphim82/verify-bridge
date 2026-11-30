@@ -15,6 +15,43 @@
 
   const $ = (id) => document.getElementById(id);
 
+  // Senha desta abertura: chega depois do "#" no endereco (nao vai ao servidor),
+  // fica so nesta aba e sai da barra de enderecos.
+  const TOKEN_KEY = "verify-bridge-token";
+  const TOKEN_RE = /[#&]t=([A-Za-z0-9_-]+)/;
+  const token = readToken();
+
+  function readToken() {
+    const found = TOKEN_RE.exec(window.location.hash);
+    if (found) {
+      try {
+        sessionStorage.setItem(TOKEN_KEY, found[1]);
+      } catch {
+        // sem armazenamento: vale ate recarregar a pagina
+      }
+      history.replaceState(null, "", window.location.pathname);
+      return found[1];
+    }
+    try {
+      return sessionStorage.getItem(TOKEN_KEY) || "";
+    } catch {
+      return "";
+    }
+  }
+
+  // Colar o endereco novo na mesma aba so muda o "#": recarrega para usar a senha.
+  window.addEventListener("hashchange", () => {
+    if (TOKEN_RE.test(window.location.hash)) window.location.reload();
+  });
+
+  function api(url, options = {}) {
+    const headers = { ...(options.headers || {}), "X-Verify-Bridge-Token": token };
+    return fetch(url, { ...options, headers });
+  }
+
+  // Eventos, imagens e downloads nao enviam cabecalho: a senha vai no endereco.
+  const withToken = (url) => `${url}?t=${encodeURIComponent(token)}`;
+
   const els = {
     creatorProvider: $("creator-provider"),
     creatorModel: $("creator-model"),
@@ -220,7 +257,7 @@
 
   async function loadSubscriptions(refresh = false) {
     try {
-      const resp = await fetch(`/api/subscriptions${refresh ? "?refresh=1" : ""}`);
+      const resp = await api(`/api/subscriptions${refresh ? "?refresh=1" : ""}`);
       const data = await resp.json();
       state.subs = {};
       for (const t of data.tools || []) state.subs[t.id] = t;
@@ -236,7 +273,7 @@
     const toolId = subToolId(role);
     hideBanners();
     try {
-      const resp = await fetch(`/api/subscriptions/${toolId}/login`, {
+      const resp = await api(`/api/subscriptions/${toolId}/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: "{}",
@@ -278,7 +315,7 @@
     for (const f of files) {
       const a = document.createElement("a");
       a.className = "btn btn-ghost btn-sm";
-      a.href = f.url;
+      a.href = withToken(f.url);
       a.download = f.name;
       a.textContent = `⬇ ${f.name}`;
       els.chatFiles.appendChild(a);
@@ -289,6 +326,12 @@
     els.chatSend.disabled = false;
     els.chatPanel.classList.remove("hidden");
     els.chatPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // O proximo pedido pode chegar antes da confirmacao do anterior: so esconde o
+  // painel se ele ainda mostra o pedido que foi respondido.
+  function hideAnsweredPanel(requestId) {
+    if (state.pendingRequest && state.pendingRequest.request_id === requestId) hideChatPanel();
   }
 
   function hideChatPanel() {
@@ -327,7 +370,7 @@
     }
     els.chatSend.disabled = true;
     try {
-      const resp = await fetch(`/api/runs/${state.currentRunId}/reply`, {
+      const resp = await api(`/api/runs/${state.currentRunId}/reply`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ request_id: req.request_id, text, files }),
@@ -338,8 +381,9 @@
         showError(data.error || "Resposta não aceita.");
         return;
       }
-      hideBanners();
-      hideChatPanel();
+      // So o aviso de erro: o resultado final pode ja ter chegado pelos eventos.
+      els.errorBanner.classList.add("hidden");
+      hideAnsweredPanel(req.request_id);
     } catch (err) {
       els.chatSend.disabled = false;
       showError(`Falha ao enviar resposta: ${err}`);
@@ -415,7 +459,7 @@
       for (const p of imgPreviews) {
         html += `
           <div class="artifact-thumb">
-            <img src="${escapeHtml(p.url)}" alt="${escapeHtml(p.label)}" />
+            <img src="${escapeHtml(withToken(p.url))}" alt="${escapeHtml(p.label)}" />
             <span>${escapeHtml(p.metadata)}</span>
           </div>
         `;
@@ -552,7 +596,7 @@
   async function previewFilter() {
     hideBanners();
     try {
-      const resp = await fetch("/api/preview", {
+      const resp = await api("/api/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(collectPayload()),
@@ -581,7 +625,7 @@
     setStatus("running", "Iniciando...", "Preparando ponte entre as duas IAs...");
 
     try {
-      const resp = await fetch("/api/runs", {
+      const resp = await api("/api/runs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(collectPayload()),
@@ -595,7 +639,7 @@
       }
 
       state.currentRunId = data.run_id;
-      const es = new EventSource(`/api/runs/${data.run_id}/events`);
+      const es = new EventSource(withToken(`/api/runs/${data.run_id}/events`));
       state.eventSource = es;
 
       es.addEventListener("status", (ev) => {
@@ -615,8 +659,8 @@
         showChatPanel(req);
       });
 
-      es.addEventListener("input_received", () => {
-        hideChatPanel();
+      es.addEventListener("input_received", (ev) => {
+        hideAnsweredPanel(JSON.parse(ev.data).request_id);
       });
 
       es.addEventListener("iteration", (ev) => {
@@ -644,7 +688,7 @@
   async function stopConversation() {
     if (!state.currentRunId) return;
     try {
-      await fetch(`/api/runs/${state.currentRunId}/stop`, { method: "POST" });
+      await api(`/api/runs/${state.currentRunId}/stop`, { method: "POST" });
     } catch {
       // ignora se já encerrou
     }
@@ -665,8 +709,9 @@
 
   async function init() {
     try {
-      const resp = await fetch("/api/env");
+      const resp = await api("/api/env");
       const info = await resp.json();
+      if (!resp.ok) showError(info.error || "Não foi possível falar com o servidor local.");
       state.envKeys = info.env_keys || {};
       state.defaults = info.defaults || {};
     } catch {

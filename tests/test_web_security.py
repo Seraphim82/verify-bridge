@@ -44,7 +44,9 @@ class TestWebSecurity(unittest.TestCase):
     ) -> tuple[int, dict]:
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         raw = json.dumps(body).encode("utf-8") if body is not None else None
-        conn.request(method, path, body=raw, headers=headers or {})
+        # Com a senha certa, para cada teste exercitar a sua propria protecao.
+        headers = {"X-Verify-Bridge-Token": self.server.token, **(headers or {})}
+        conn.request(method, path, body=raw, headers=headers)
         resp = conn.getresponse()
         data = resp.read()
         conn.close()

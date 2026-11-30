@@ -1,6 +1,6 @@
 # ERROS (sintoma, correção, como evitar)
 
-Testes de regressão: `tests/test_hardening.py` e `tests/test_prerelease.py`.
+Testes de regressão: `tests/test_hardening.py`, `tests/test_prerelease.py` e `tests/test_acesso.py`.
 
 ## 30/11/2026 · Revisão de segurança
 
@@ -35,6 +35,16 @@ Sobre o item 11: na injeção escondida na entrega, o modelo não obedeceu nas d
 
 Duas propostas da revisão não foram usadas como vieram: bloquear `.claude`, `.gemini` e `.codex` inteiras barraria o trabalho normal (entregas do Antigravity e worktrees); colocar o token dentro da página deixaria qualquer programa local lê-lo.
 
+## 30/11/2026 · Controle de acesso (etapa 3)
+
+| # | Gravidade | Sintoma | Correção |
+|---|---|---|---|
+| 19 | Média | Pelo MCP, o agente podia enviar arquivos de qualquer pasta não sensível. | Lista do dono (`install --allow-dir`, variável `VERIFY_BRIDGE_ALLOWED_DIRS`); sem lista, nenhum arquivo. Vale para o destino real e para caminhos citados no pedido. |
+| 20 | Média | A API local da tela não tinha senha, e a tela permite executar comandos (provedor CLI). | Senha por abertura, no fragmento do endereço; exigida em toda a API, inclusive consultas. Negado por padrão. |
+| 21 | Média | Modo Chat: se o próximo pedido chegava antes da confirmação do envio, o painel sumia e a tela travava em "Aguardando você"; o aviso final também podia ser apagado. Reproduzido no navegador atrasando a resposta. | A confirmação só esconde o pedido que foi respondido e o aviso de erro. |
+
+O item 21 está no JavaScript, que os testes do projeto não executam: ao mexer em `app.js`, testar o Modo Chat no navegador.
+
 ## Como evitar
 - Checar e usar o mesmo dado: não ler duas vezes o que decide a aprovação.
 - Todo bloqueio novo precisa de um teste do que deve continuar passando.
@@ -50,6 +60,8 @@ Duas propostas da revisão não foram usadas como vieram: bloquear `.claude`, `.
 - A verificação pela assinatura Claude exige Claude Code 2.1.248 ou mais novo. Versão antiga dá erro pedindo `claude update`; a ponte não tenta de novo sem a proteção.
 - Configurações como `settings.json` ou `mcp.json` diretamente em pasta de agente (inclusive `.claude/` dentro de um projeto) e tudo em `.azure`/`.gcloud` não podem mais ser enviados.
 - O backup `.verify-bridge.bak` guarda o estado anterior à primeira alteração, não o da última. Quem já tinha instalado fica com o backup que existir hoje.
+- **Quem já usava o MCP precisa rodar `install --allow-dir PASTA`**: sem a lista, nenhum arquivo é enviado. Isso inclui quem usa `plugin.json` ou `mcp_config.json`, que não definem pastas.
+- A tela só funciona pelo endereço completo, com a senha.
 - Ao editar a skill, atualizar também `verify_bridge/skill/SKILL.md`.
 - Verificar sem entrega agora dá erro (7 testes antigos ganharam uma entrega; o que eles conferem não mudou).
 - OpenRouter e similares com chave do ambiente: definir `VERIFY_BRIDGE_ALLOWED_HOSTS`. Na tela, digitar a chave também funciona. A linha de comando não mudou.

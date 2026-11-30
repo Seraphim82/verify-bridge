@@ -86,15 +86,19 @@ class TestWebUIAPI(unittest.TestCase):
         self.thread.join(timeout=3)
         self.tmp.cleanup()
 
+    def _auth(self) -> dict[str, str]:
+        return {"X-Verify-Bridge-Token": self.server.token}
+
     def _get(self, path: str) -> tuple[int, bytes, str]:
-        with urllib.request.urlopen(f"{self.base}{path}", timeout=5) as resp:
+        req = urllib.request.Request(f"{self.base}{path}", headers=self._auth())
+        with urllib.request.urlopen(req, timeout=5) as resp:
             return resp.status, resp.read(), resp.headers.get("Content-Type", "")
 
     def _post_json(self, path: str, payload: dict) -> tuple[int, dict]:
         req = urllib.request.Request(
             f"{self.base}{path}",
             data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", **self._auth()},
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=5) as resp:
@@ -161,7 +165,7 @@ class TestWebUIAPI(unittest.TestCase):
 
         # 3. Consome SSE ate evento 'done'
         events: list[tuple[str, dict]] = []
-        with urllib.request.urlopen(f"{self.base}/api/runs/{run_id}/events", timeout=10) as resp:
+        with urllib.request.urlopen(f"{self.base}/api/runs/{run_id}/events?t={self.server.token}", timeout=10) as resp:
             cur_event = ""
             for raw_line in resp:
                 line = raw_line.decode("utf-8").strip()
@@ -191,7 +195,7 @@ class TestWebUIAPI(unittest.TestCase):
         req = urllib.request.Request(
             f"{self.base}/api/runs",
             data=json.dumps({"markdown": "# Pedido Inicial\nResumo curto."}).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", **self._auth()},
             method="POST",
         )
         with self.assertRaises(urllib.error.HTTPError) as ctx:
@@ -203,7 +207,7 @@ class TestWebUIAPI(unittest.TestCase):
         req = urllib.request.Request(
             f"{self.base}/api/preview",
             data=json.dumps({"markdown": "## Justificativa\nEu fiz tudo."}).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", **self._auth()},
             method="POST",
         )
         with self.assertRaises(urllib.error.HTTPError) as ctx:

@@ -36,6 +36,9 @@ class _Verificadora:
 
 class TestMcpLeUmaVez(_Temp):
     def _rodar(self, depois_da_leitura=lambda: None, entregas=()):
+        pastas = mock.patch.dict("os.environ", {"VERIFY_BRIDGE_ALLOWED_DIRS": str(self.dir)})
+        pastas.start()
+        self.addCleanup(pastas.stop)
         verificadora = _Verificadora()
         servidor = MCPServer(verifier_factory=lambda *a, **k: ("fake", verificadora))
         real = sanitizer.collect_and_sanitize
