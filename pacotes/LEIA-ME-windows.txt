@@ -27,6 +27,24 @@ Nos cards IA 1 (Criadora) e IA 2 (Verificadora), escolha:
   navegador e um campo para colar a resposta. Funciona com qualquer conta.
 Quem tiver chave de API tambem pode usar Anthropic / OpenAI / Gemini API.
 
+USAR DENTRO DA CONVERSA DO SEU AGENTE (MCP, opcional)
+-----------------------------------------------------
+Funciona com Antigravity, Claude Code, Codex e Cursor.
+1. Deixe a pasta "verify-bridge" no lugar definitivo.
+2. No Prompt/PowerShell, dentro da pasta, veja o que sera alterado:
+       py -3 -m verify_bridge install --dry-run
+3. Se estiver de acordo:
+       py -3 -m verify_bridge install
+4. Reinicie o agente e peca na conversa:
+       "Manda para verificacao cega no verify-bridge"
+Se mover ou renomear a pasta, rode o install de novo.
+Para remover:  py -3 -m verify_bridge install --uninstall
+Com Claude como verificadora, atualize o Claude Code (claude update);
+e preciso a versao 2.1.248 ou mais nova.
+Atencao: pelo MCP, o agente pode pedir a verificacao de arquivos de
+outras pastas do computador (segredos conhecidos sao bloqueados).
+Confira o que ele envia e nao autorize chamadas sem olhar.
+
 CONFERIR SE ESTA TUDO CERTO (opcional)
 --------------------------------------
 No Prompt dentro da pasta:

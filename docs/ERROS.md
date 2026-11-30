@@ -1,6 +1,6 @@
 # ERROS (sintoma, correção, como evitar)
 
-Testes de regressão: `tests/test_hardening.py`.
+Testes de regressão: `tests/test_hardening.py` e `tests/test_prerelease.py`.
 
 ## 30/11/2026 · Revisão de segurança
 
@@ -23,7 +23,21 @@ Testes de regressão: `tests/test_hardening.py`.
 
 Sobre o item 11: na injeção escondida na entrega, o modelo não obedeceu nas duas versões. Isso é comportamento do modelo, não proteção.
 
+## 30/11/2026 · Revisão cruzada antes da release (Antigravity, conferida item a item)
+
+| # | Gravidade | Sintoma | Correção |
+|---|---|---|---|
+| 14 | Alta | O MCP coletava os arquivos duas vezes. Se um sumisse entre as leituras, a verificadora via só parte e a ponte aprovava (reproduzido). | Uma coleta só; a checagem de bloqueados usa o mesmo pacote enviado (`reject_on_blocked_files`). |
+| 15 | Média | Passavam `.gcloud`, `.config/gcloud`, `.azure`, `oauth_creds.json` e configurações de agentes. | Pastas de nuvem e nomes de credencial bloqueados; configuração de agente só quando está direto na pasta dele. |
+| 16 | Média | Reinstalar sobrescrevia o backup do original; a cópia ao lado da `SKILL.md` impedia remover a pasta. | Backup só na primeira alteração; skill sem backup; sobra antiga é removida na desinstalação. |
+| 17 | Baixa | Host oficial com outra porta (ou porta inválida) recebia a chave do ambiente. | Host oficial só na 443; porta inválida é recusada. Local e hosts liberados pelo dono aceitam outras portas. |
+| 18 | Baixa | Instalado via pip, `install` falhava por não achar a skill (reproduzido). | Cópia em `verify_bridge/skill/`, incluída no pacote; teste exige que seja igual à de `skills/`. |
+
+Duas propostas da revisão não foram usadas como vieram: bloquear `.claude`, `.gemini` e `.codex` inteiras barraria o trabalho normal (entregas do Antigravity e worktrees); colocar o token dentro da página deixaria qualquer programa local lê-lo.
+
 ## Como evitar
+- Checar e usar o mesmo dado: não ler duas vezes o que decide a aprovação.
+- Todo bloqueio novo precisa de um teste do que deve continuar passando.
 - Na dúvida, reprovar ou dar erro. Nunca aprovar por omissão.
 - Testar o caminho de erro e de ataque, não só o caminho feliz.
 - Escrever o teste que falha antes de corrigir.
@@ -34,6 +48,9 @@ Sobre o item 11: na injeção escondida na entrega, o modelo não obedeceu nas d
 - O criador por assinatura não altera mais os arquivos direto na sua pasta: arquivos novos que ele criar são descartados, e se falhar ou for parado no meio, as entregas ficam como estavam.
 - O criador pela assinatura Claude também exige a versão nova.
 - A verificação pela assinatura Claude exige Claude Code 2.1.248 ou mais novo. Versão antiga dá erro pedindo `claude update`; a ponte não tenta de novo sem a proteção.
+- Configurações como `settings.json` ou `mcp.json` diretamente em pasta de agente (inclusive `.claude/` dentro de um projeto) e tudo em `.azure`/`.gcloud` não podem mais ser enviados.
+- O backup `.verify-bridge.bak` guarda o estado anterior à primeira alteração, não o da última. Quem já tinha instalado fica com o backup que existir hoje.
+- Ao editar a skill, atualizar também `verify_bridge/skill/SKILL.md`.
 - Verificar sem entrega agora dá erro (7 testes antigos ganharam uma entrega; o que eles conferem não mudou).
 - OpenRouter e similares com chave do ambiente: definir `VERIFY_BRIDGE_ALLOWED_HOSTS`. Na tela, digitar a chave também funciona. A linha de comando não mudou.
 - Provedor local via MCP ou tela não recebe a chave do ambiente.

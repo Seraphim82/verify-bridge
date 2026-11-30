@@ -14,12 +14,13 @@ LOCAL_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
 ALLOWED_HOSTS_ENV = "VERIFY_BRIDGE_ALLOWED_HOSTS"
 
 
-def _parse(base_url: str) -> tuple[str, str]:
+def _parse(base_url: str) -> tuple[str, str, int | None]:
     try:
         parsed = urllib.parse.urlsplit(base_url)
-        return parsed.scheme.lower(), (parsed.hostname or "").lower()
+        # .port levanta ValueError se a porta nao for um numero valido.
+        return parsed.scheme.lower(), (parsed.hostname or "").lower(), parsed.port
     except ValueError:
-        return "", ""
+        return "", "", None
 
 
 def _owner_allowed() -> set[str]:
@@ -31,12 +32,16 @@ def env_key_allowed(provider: str, base_url: str) -> bool:
     """A chave do ambiente so vai, por HTTPS, ao host oficial ou liberado."""
     if not base_url:
         return True
-    scheme, host = _parse(base_url)
-    return scheme == "https" and (host == OFFICIAL_HOSTS.get(provider) or host in _owner_allowed())
+    scheme, host, port = _parse(base_url)
+    if scheme != "https" or not host:
+        return False
+    if host == OFFICIAL_HOSTS.get(provider):
+        return port in (None, 443)
+    return host in _owner_allowed()
 
 
 def agent_url_allowed(provider: str, base_url: str) -> bool:
     """Enderecos que um agente (via MCP) pode escolher."""
-    scheme, host = _parse(base_url)
+    scheme, host, _ = _parse(base_url)
     local = scheme in ("http", "https") and host in LOCAL_HOSTS
     return local or env_key_allowed(provider, base_url)

@@ -15,7 +15,7 @@
 
 Requisito: Python 3.10+. O programa dentro dos tres pacotes e o mesmo; muda so o atalho e o LEIA-ME.
 
-**Versoes anteriores (tags):** [todas as Releases](https://github.com/Seraphim82/verify-bridge/releases) · [todas as tags](https://github.com/Seraphim82/verify-bridge/tags) — `v0.3.1` (atual, um pacote por sistema), `v0.3.0`, `v0.2.0` (ultima com o exemplo do peixe).
+**Versoes anteriores (tags):** [todas as Releases](https://github.com/Seraphim82/verify-bridge/releases) · [todas as tags](https://github.com/Seraphim82/verify-bridge/tags) — `v0.4.0` (atual: MCP, instalador e skill), `v0.3.3`, `v0.3.2`, `v0.3.1`, `v0.3.0`, `v0.2.0` (ultima com o exemplo do peixe).
 
 Para gerar os pacotes localmente: `python3 scripts/empacotar.py` (saem em `dist/`).
 
@@ -69,10 +69,12 @@ python3 -m verify_bridge install          # detecta e configura Antigravity, Cla
 python3 -m verify_bridge install --dry-run # opcional: mostra o que sera alterado sem gravar nada
 ```
 
+O registro aponta para esta pasta: se mover ou renomear, rode o `install` de novo. Quem preferir pode instalar antes com `pip install .` (em um ambiente virtual) e rodar o mesmo comando.
+
 Depois de reiniciar o agente (ou recarregar os servidores MCP), basta pedir na propria conversa:
 > *"Manda para verificacao cega no verify-bridge"* ou *"Confere essa entrega com outra IA"*.
 
-**Seguranca:** a verificacao falha de proposito quando nao ha entrega valida, quando a resposta da verificadora e ambigua e, via MCP, quando qualquer arquivo listado e bloqueado ou esta ausente. Arquivos e pastas de segredo conhecidos (`.env`, `.ssh`, chaves SSH, `credentials`) nao sao enviados. A chave de API do ambiente so vai para o endereco oficial; para liberar outro host (ex.: OpenRouter), defina `VERIFY_BRIDGE_ALLOWED_HOSTS=openrouter.ai`. O instalador guarda uma copia `*.verify-bridge.bak` de cada configuracao que alterar.
+**Seguranca:** a verificacao falha de proposito quando nao ha entrega valida, quando a resposta da verificadora e ambigua e, via MCP, quando qualquer arquivo listado e bloqueado ou esta ausente. Arquivos e pastas de segredo conhecidos (`.env`, `.ssh`, chaves SSH, `credentials`) nao sao enviados. A chave de API do ambiente so vai para o endereco oficial; para liberar outro host (ex.: OpenRouter), defina `VERIFY_BRIDGE_ALLOWED_HOSTS=openrouter.ai`. Tambem sao bloqueadas as pastas de credenciais de nuvem (`.gcloud`, `.config/gcloud`, `.azure`) e os arquivos de login e configuracao dos agentes; o restante das pastas deles (como as entregas do Antigravity em `.gemini/antigravity/brain`) continua liberado. Chave oficial so na porta padrao do HTTPS (443). O instalador guarda em `*.verify-bridge.bak` cada configuracao como estava antes da primeira alteracao.
 
 **Assinatura Claude:** exige Claude Code 2.1.248 ou mais novo (`claude update`), porque o verificador e o criador rodam em modo restrito. O criador trabalha em uma pasta temporaria com copias; so as entregas voltam. Para conferir o isolamento no seu computador (usa so arquivos falsos e um pouco da cota): `python3 scripts/teste_isolamento.py`.
 

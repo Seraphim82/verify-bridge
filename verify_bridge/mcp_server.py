@@ -39,7 +39,7 @@ from .models import (
     VerifyBridgeError,
 )
 from .orchestrator import VerifierAgent, verify_once
-from .sanitizer import SanitizerConfig, collect_and_sanitize
+from .sanitizer import SanitizerConfig
 
 SERVER_NAME = "verify-bridge"
 SERVER_VERSION = "0.4.0"
@@ -652,19 +652,13 @@ class MCPServer:
             )
 
             # Aprovar so uma parte do que foi pedido seria um falso "aprovado".
-            _, audit = collect_and_sanitize(submission, config=sanitizer_cfg)
-            if audit.rejected_files:
-                bloqueados = "; ".join(f"{r.path}: {r.reason}" for r in audit.rejected_files)
-                raise VerifyBridgeError(
-                    f"Verificacao cancelada, ha arquivos bloqueados ou ausentes: {bloqueados}"
-                )
-
             packet, sanitization, report, correction = verify_once(
                 submission,
                 verifier,
                 sanitizer_config=sanitizer_cfg,
                 iteration=iteration_num,
                 include_acceptable_in_prompt=include_acceptable,
+                reject_on_blocked_files=True,
             )
 
         session_info = self.sessions.record(

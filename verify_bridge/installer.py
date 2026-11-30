@@ -120,9 +120,13 @@ def default_repo_root() -> Path:
 def find_skill_source(repo_root: Path | None = None) -> Path:
     root = (repo_root or default_repo_root()).resolve()
     candidate = root / "skills" / SKILL_DIR_NAME / "SKILL.md"
-    if not candidate.is_file():
-        raise VerifyBridgeError(f"Arquivo da skill nao encontrado em: {candidate}")
-    return candidate
+    if candidate.is_file():
+        return candidate
+    # Instalado via pip nao existe a pasta skills/: vale a copia dentro do pacote.
+    embutida = Path(__file__).resolve().parent / "skill" / "SKILL.md"
+    if embutida.is_file():
+        return embutida
+    raise VerifyBridgeError(f"Arquivo da skill nao encontrado em: {candidate}")
 
 
 def detect_targets(
@@ -214,8 +218,11 @@ def _strip_codex_toml_block(text: str) -> tuple[str, bool]:
     return (cleaned + "\n" if cleaned else ""), True
 
 
-def _write_config(path: Path, content: str) -> None:
+def _write_config(path: Path, content: str, *, backup: bool = True) -> None:
     """Grava com copia de seguranca e troca atomica (nunca deixa arquivo pela metade).
+
+    A copia e feita so na primeira alteracao: ela guarda o arquivo como era antes
+    do Verify-Bridge e nao e sobrescrita por reinstalacoes.
 
     Segue links simbolicos (dotfiles) e preserva a permissao do original, porque
     essas configuracoes podem conter tokens.
@@ -225,7 +232,9 @@ def _write_config(path: Path, content: str) -> None:
     mode: int | None = None
     if target.is_file():
         mode = stat.S_IMODE(target.stat().st_mode)
-        shutil.copy2(target, path.with_name(path.name + BACKUP_SUFFIX))
+        copia = path.with_name(path.name + BACKUP_SUFFIX)
+        if backup and not copia.exists():
+            shutil.copy2(target, copia)
 
     fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=".verify-bridge-")
     tmp = Path(tmp_name)
@@ -338,7 +347,8 @@ def _install_skill(skill_src: Path, skill_dest: Path, *, dry_run: bool) -> bool:
         return False
     if not dry_run:
         skill_dest.parent.mkdir(parents=True, exist_ok=True)
-        _write_config(skill_dest, content)
+        # A skill e nossa: sem copia, para a pasta poder sumir na desinstalacao.
+        _write_config(skill_dest, content, backup=False)
     return True
 
 
@@ -347,8 +357,10 @@ def _remove_skill(skill_dest: Path, *, dry_run: bool) -> bool:
     if not skill_dest.exists() and not skill_dir.exists():
         return False
     if not dry_run:
-        if skill_dest.is_file():
-            skill_dest.unlink()
+        # Inclui a copia que versoes anteriores deixavam ao lado da skill.
+        for item in (skill_dest, skill_dest.with_name(skill_dest.name + BACKUP_SUFFIX)):
+            if item.is_file():
+                item.unlink()
         if skill_dir.is_dir():
             try:
                 skill_dir.rmdir()

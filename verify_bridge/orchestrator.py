@@ -83,9 +83,15 @@ def verify_once(
     max_parse_retries: int = 1,
     iteration: int = 1,
     include_acceptable_in_prompt: bool = False,
+    reject_on_blocked_files: bool = False,
 ) -> tuple[VerificationPacket, SanitizationReport, VerificationReport, CorrectionPrompt]:
     """Executa uma rodada completa: coleta -> sanitiza -> verifica -> gera feedback."""
     packet, sanitization = collect_and_sanitize(submission, config=sanitizer_config)
+    # A checagem usa o mesmo pacote que vai para a verificadora: uma segunda
+    # coleta poderia ver outros arquivos e aprovar uma entrega parcial.
+    if reject_on_blocked_files and sanitization.rejected_files:
+        bloqueados = "; ".join(f"{r.path}: {r.reason}" for r in sanitization.rejected_files)
+        raise VerifyBridgeError(f"Verificacao cancelada, ha arquivos bloqueados ou ausentes: {bloqueados}")
     _require_deliverable(packet, sanitization)
     report = _invoke_verifier_with_retry(
         verifier=verifier,

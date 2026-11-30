@@ -113,10 +113,23 @@ BLOCKED_FILENAMES: frozenset[str] = frozenset(
 )
 
 # Pastas e nomes que costumam guardar segredos: nunca saem para outra IA.
-SENSITIVE_DIRS: frozenset[str] = frozenset({".ssh", ".aws", ".gnupg", ".kube", ".docker", "keychains"})
+SENSITIVE_DIRS: frozenset[str] = frozenset(
+    {".ssh", ".aws", ".gnupg", ".kube", ".docker", ".gcloud", ".azure", "keychains"}
+)
+# Pastas dos agentes nao sao bloqueadas por inteiro (o trabalho deles fica la
+# dentro, ex.: .gemini/antigravity/brain e .claude/worktrees): so a configuracao
+# que esta diretamente nelas.
+AGENT_CONFIG_DIRS: tuple[tuple[str, ...], ...] = (
+    (".claude",), (".codex",), (".cursor",), (".gemini",), (".gemini", "config"),
+    (".gemini", "antigravity"), (".gemini", "antigravity-cli"), (".gemini", "antigravity-ide"),
+)
+AGENT_CONFIG_NAMES: frozenset[str] = frozenset(
+    {"settings.json", "settings.local.json", "mcp_config.json", "mcp.json"}
+)
 SENSITIVE_NAME_RE = re.compile(
     r"^(?:\.env(?:\..*)?|\.netrc.*|\.npmrc.*|\.pypirc.*|id_(?:rsa|dsa|ecdsa|ed25519).*"
-    r"|(?:\.?credentials)(?:\..*)?|auth\.json|\.claude\.json)$",
+    r"|(?:\.?credentials)(?:\..*)?|auth\.json|\.claude\.json|oauth_creds\.json|google_accounts\.json"
+    r"|application_default_credentials\.json|msal_token_cache\..*|access_tokens\.db)$",
     re.IGNORECASE,
 )
 
@@ -610,10 +623,17 @@ def _confine_paths(
 
 def is_sensitive_path(*paths: Path) -> bool:
     """Arquivo ou pasta que costuma guardar segredo (olha nome e pasta)."""
-    return any(
-        SENSITIVE_NAME_RE.match(p.name)
-        or SENSITIVE_DIRS & {part.lower() for part in p.parts}
-        for p in paths
+    return any(_is_sensitive(p) for p in paths)
+
+
+def _is_sensitive(path: Path) -> bool:
+    if SENSITIVE_NAME_RE.match(path.name):
+        return True
+    parts = tuple(part.lower() for part in path.parts)
+    if SENSITIVE_DIRS & set(parts) or (".config", "gcloud") in zip(parts, parts[1:]):
+        return True
+    return path.name.lower() in AGENT_CONFIG_NAMES and any(
+        parts[:-1][-len(pasta):] == pasta for pasta in AGENT_CONFIG_DIRS
     )
 
 
