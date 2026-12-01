@@ -750,6 +750,16 @@ a.btn {
 .chat-step-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .chat-step-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .chat-prompt { max-height: 180px; }
+.chat-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--moderate);
+  border-radius: 8px;
+  padding: 12px;
+}
+.chat-confirm > span { font-size: 13px; color: var(--muted); }
+#chat-confirm-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-files { display: flex; gap: 8px; flex-wrap: wrap; }
 .chat-upload { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 

@@ -8,6 +8,7 @@ o usuario colar a resposta. O loop continua sozinho a partir dai.
 from __future__ import annotations
 
 import base64
+import secrets
 import threading
 import uuid
 from dataclasses import dataclass, field
@@ -15,10 +16,12 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .adapters import CREATOR_DEFAULT_SYSTEM_PROMPT, CancelledByUser, _apply_text_revision
+from .evaluator import _extract_json_object
 from .models import (
     AdapterError,
     CorrectionPrompt,
     CreatorSubmission,
+    ResponseParseError,
     VerificationPacket,
     VerificationReport,
 )
@@ -36,6 +39,28 @@ CHAT_LABELS: dict[str, str] = {
 }
 
 MAX_REPLY_FILES = 10
+CODE_FIELD = "codigo_pedido"
+
+
+def _reply_problem(text: str, code: str) -> str:
+    """Motivo para recusar o parecer colado, ou "" se ele responde a este pedido.
+
+    Na colagem manual e facil enviar a resposta de outro pedido, e uma aprovacao
+    antiga aprovaria uma entrega que ninguem verificou.
+    """
+    try:
+        payload = _extract_json_object(text)
+    except ResponseParseError:
+        problem = "não encontrei um único parecer em JSON"
+    else:
+        if str(payload.get(CODE_FIELD) or "").strip().upper() == code:
+            return ""
+        problem = "o parecer não tem o código deste pedido"
+    return (
+        f"A resposta não foi aceita: {problem}. Copie o pedido abaixo de novo, "
+        "envie em um chat NOVO e cole aqui a resposta completa desse chat. "
+        "Nenhuma rodada foi gasta."
+    )
 
 
 @dataclass
@@ -159,22 +184,33 @@ class ManualVerifier:
                 + ", ".join(f["name"] for f in files)
                 + "\nResponda SOMENTE com o objeto JSON pedido."
             )
-        url, label = _chat(self.chat)
-        reply = self.channel.ask(
-            "verifier",
-            {
-                "chat_label": label,
-                "chat_url": url,
-                "prompt": prompt,
-                "files": files,
-                "instructions": (
-                    f"Abra um chat NOVO no {label} (sem historico, para a verificacao ser cega), "
-                    "cole o pedido, anexe os arquivos listados e cole aqui a resposta completa."
-                ),
-                "expects_files": False,
-            },
+        code = f"VB-{secrets.token_hex(4).upper()}"
+        prompt = (
+            f"{prompt.rstrip()}\n\nCODIGO DESTE PEDIDO: {code}\n"
+            f'No objeto JSON da resposta, inclua tambem o campo "{CODE_FIELD}" '
+            "com exatamente esse codigo.\n"
         )
-        return reply.text
+        url, label = _chat(self.chat)
+        notice = ""
+        while True:
+            reply = self.channel.ask(
+                "verifier",
+                {
+                    "chat_label": label,
+                    "chat_url": url,
+                    "prompt": prompt,
+                    "files": files,
+                    "instructions": (
+                        f"Abra um chat NOVO no {label} (sem historico, para a verificacao ser cega), "
+                        "cole o pedido, anexe os arquivos listados e cole aqui a resposta completa."
+                    ),
+                    "expects_files": False,
+                    "notice": notice,
+                },
+            )
+            notice = _reply_problem(reply.text, code)
+            if not notice:
+                return reply.text
 
 
 @dataclass

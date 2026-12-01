@@ -61,6 +61,12 @@ else:
 '''
 
 
+def with_code(reply_json: str, request: dict) -> str:
+    """Parecer com o codigo do pedido mostrado na tela, como o chat deve responder."""
+    code = request["prompt"].split("CODIGO DESTE PEDIDO: ")[1].split()[0]
+    return json.dumps({**json.loads(reply_json), "codigo_pedido": code})
+
+
 class TestSubscriptionAdapters(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -268,7 +274,7 @@ class TestChatMode(unittest.TestCase):
         status, _ = self._req(
             "POST",
             f"/api/runs/{run_id}/reply",
-            {"request_id": req["request_id"], "text": "```json\n" + APPROVED_JSON + "\n```"},
+            {"request_id": req["request_id"], "text": "```json\n" + with_code(APPROVED_JSON, req) + "\n```"},
         )
         self.assertEqual(status, 200)
         done = self._wait_event(session, "done")
@@ -284,7 +290,7 @@ class TestChatMode(unittest.TestCase):
         )
         run_id, session = self._start({"provider": "chat"}, {"provider": "chat", "chat": "gemini"})
         v1 = self._wait_event(session, "awaiting_input", 1)
-        self._req("POST", f"/api/runs/{run_id}/reply", {"request_id": v1["request_id"], "text": failing})
+        self._req("POST", f"/api/runs/{run_id}/reply", {"request_id": v1["request_id"], "text": with_code(failing, v1)})
 
         c1 = self._wait_event(session, "awaiting_input", 2)
         self.assertEqual(c1["role"], "creator")
@@ -306,7 +312,7 @@ class TestChatMode(unittest.TestCase):
         self.assertEqual(conn.getresponse().read(), new_png)
         conn.close()
 
-        self._req("POST", f"/api/runs/{run_id}/reply", {"request_id": v2["request_id"], "text": APPROVED_JSON})
+        self._req("POST", f"/api/runs/{run_id}/reply", {"request_id": v2["request_id"], "text": with_code(APPROVED_JSON, v2)})
         self.assertTrue(self._wait_event(session, "done")["aprovado"])
 
     def test_stop_while_waiting_for_chat_reply_cancels(self) -> None:

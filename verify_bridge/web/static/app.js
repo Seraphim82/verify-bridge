@@ -104,6 +104,11 @@
     chatUploadWrap: $("chat-upload-wrap"),
     chatUpload: $("chat-upload"),
     chatSend: $("chat-send"),
+    chatNotice: $("chat-notice"),
+    chatConfirm: $("chat-confirm"),
+    chatConfirmText: $("chat-confirm-text"),
+    chatConfirmYes: $("chat-confirm-yes"),
+    chatConfirmNo: $("chat-confirm-no"),
   };
 
   function escapeHtml(text) {
@@ -304,6 +309,9 @@
     els.chatRolePill.textContent = isVerifier ? "IA 2 · VERIFICADORA" : "IA 1 · CRIADORA";
     els.chatTitle.textContent = `Sua vez: leve este pedido ao ${req.chat_label}`;
     els.chatInstructions.textContent = req.instructions || "";
+    els.chatNotice.textContent = req.notice || "";
+    els.chatNotice.classList.toggle("hidden", !req.notice);
+    closeChatConfirm();
     els.chatPrompt.textContent = req.prompt || "";
     els.chatOpen.href = req.chat_url || "#";
     els.chatOpen.textContent = `Abrir ${req.chat_label}`;
@@ -355,7 +363,22 @@
     setTimeout(() => (els.chatCopy.textContent = "Copiar pedido"), 2500);
   }
 
-  async function sendChatReply() {
+  // Texto do criador vira a entrega inteira: antes de enviar, a pessoa confere.
+  function openChatConfirm(text) {
+    els.chatConfirmText.textContent = text;
+    els.chatConfirmYes.disabled = false;
+    els.chatConfirm.classList.remove("hidden");
+    els.chatSend.classList.add("hidden");
+    els.chatConfirm.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function closeChatConfirm() {
+    els.chatConfirmText.textContent = "";
+    els.chatConfirm.classList.add("hidden");
+    els.chatSend.classList.remove("hidden");
+  }
+
+  async function sendChatReply(confirmed) {
     const req = state.pendingRequest;
     if (!req || !state.currentRunId) return;
     const files = [];
@@ -368,7 +391,18 @@
       showError("Cole a resposta do chat (ou anexe o arquivo revisado) antes de enviar.");
       return;
     }
+    // Com arquivo anexado, a entrega sao os arquivos e o texto e ignorado.
+    if (req.role === "creator" && !files.length) {
+      // So envia se o texto ainda for o mesmo que a pessoa confirmou.
+      if (!confirmed || els.chatConfirmText.textContent !== text.trim()) {
+        openChatConfirm(text.trim());
+        return;
+      }
+    }
+    // O pedido pode ter mudado enquanto os arquivos eram lidos.
+    if (state.pendingRequest !== req) return;
     els.chatSend.disabled = true;
+    els.chatConfirmYes.disabled = true;
     try {
       const resp = await api(`/api/runs/${state.currentRunId}/reply`, {
         method: "POST",
@@ -378,6 +412,7 @@
       const data = await resp.json();
       if (!resp.ok) {
         els.chatSend.disabled = false;
+        els.chatConfirmYes.disabled = false;
         showError(data.error || "Resposta não aceita.");
         return;
       }
@@ -386,6 +421,7 @@
       hideAnsweredPanel(req.request_id);
     } catch (err) {
       els.chatSend.disabled = false;
+      els.chatConfirmYes.disabled = false;
       showError(`Falha ao enviar resposta: ${err}`);
     }
   }
@@ -762,7 +798,14 @@
       $(`${role}-sub-refresh`).addEventListener("click", () => loadSubscriptions(true));
     });
     els.chatCopy.addEventListener("click", copyChatPrompt);
-    els.chatSend.addEventListener("click", sendChatReply);
+    els.chatSend.addEventListener("click", () => sendChatReply(false));
+    els.chatConfirmYes.addEventListener("click", () => sendChatReply(true));
+    els.chatConfirmNo.addEventListener("click", () => {
+      closeChatConfirm();
+      els.chatReply.focus();
+    });
+    els.chatReply.addEventListener("input", closeChatConfirm);
+    els.chatUpload.addEventListener("change", closeChatConfirm);
 
     updateAgentFields("creator");
     updateAgentFields("verifier");

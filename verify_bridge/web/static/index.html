@@ -268,6 +268,7 @@
           <strong id="chat-title">Leve este pedido ao chat</strong>
         </div>
         <p id="chat-instructions" class="chat-instructions"></p>
+        <div id="chat-notice" class="banner banner-warning hidden" role="alert"></div>
         <div class="chat-step">
           <span class="chat-step-num">1</span>
           <div class="chat-step-body">
@@ -293,6 +294,15 @@
             <div id="chat-upload-wrap" class="chat-upload hidden">
               <label for="chat-upload">…ou anexe o arquivo revisado que o chat devolveu</label>
               <input id="chat-upload" type="file" multiple />
+            </div>
+            <div id="chat-confirm" class="chat-confirm hidden">
+              <strong>Isto é só a entrega pronta?</strong>
+              <span>Tudo o que está abaixo vira a entrega e vai para a IA verificadora. Apague explicações, opções extras e comentários do criador.</span>
+              <pre id="chat-confirm-text" class="code-box chat-prompt"></pre>
+              <div class="chat-step-actions">
+                <button type="button" class="btn btn-primary" id="chat-confirm-yes">Sim, enviar</button>
+                <button type="button" class="btn btn-ghost" id="chat-confirm-no">Voltar e corrigir</button>
+              </div>
             </div>
             <div class="chat-step-actions">
               <button type="button" class="btn btn-primary" id="chat-send">Enviar resposta e continuar</button>

@@ -1,6 +1,6 @@
 # ERROS (sintoma, correção, como evitar)
 
-Testes de regressão: `tests/test_hardening.py`, `tests/test_prerelease.py` e `tests/test_acesso.py`.
+Testes de regressão: `tests/test_hardening.py`, `tests/test_prerelease.py`, `tests/test_acesso.py` e `tests/test_modo_chat.py`.
 
 ## 30/11/2026 · Revisão de segurança
 
@@ -43,6 +43,15 @@ Duas propostas da revisão não foram usadas como vieram: bloquear `.claude`, `.
 | 20 | Média | A API local da tela não tinha senha, e a tela permite executar comandos (provedor CLI). | Senha por abertura, no fragmento do endereço; exigida em toda a API, inclusive consultas. Negado por padrão. |
 | 21 | Média | Modo Chat: se o próximo pedido chegava antes da confirmação do envio, o painel sumia e a tela travava em "Aguardando você"; o aviso final também podia ser apagado. Reproduzido no navegador atrasando a resposta. | A confirmação só esconde o pedido que foi respondido e o aviso de erro. |
 
+## 30/11/2026 · Modo Chat (achados no teste no Mac)
+
+| # | Gravidade | Sintoma | Correção |
+|---|---|---|---|
+| 22 | Alta | No Modo Chat, o parecer não era ligado ao pedido: a mesma aprovação aprovava textos diferentes, e `{"falhas": []}` solto aprovava (reproduzido). Colar o próprio pedido era lido como parecer, pelo exemplo contido nele. | Cada pedido leva um código `VB-...` que precisa voltar no JSON. Sem ele, a tela avisa e pede de novo, sem gastar rodada. |
+| 23 | Média | A resposta do criador colada na tela vira a entrega inteira, com comentários junto; o filtro não corta entregas, e o README não deixava isso claro. | A tela mostra o texto e pede confirmação; README e manual corrigidos. Nada é cortado automaticamente, para não aprovar uma entrega parcial. |
+
+O código do item 22 evita engano de colagem; não prova que uma IA escreveu o parecer. No item 23, a confirmação depende da atenção da pessoa; criadores por chave de API não passam por ela.
+
 O item 21 está no JavaScript, que os testes do projeto não executam: ao mexer em `app.js`, testar o Modo Chat no navegador.
 
 ## Como evitar
@@ -50,6 +59,7 @@ O item 21 está no JavaScript, que os testes do projeto não executam: ao mexer 
 - Todo bloqueio novo precisa de um teste do que deve continuar passando.
 - Na dúvida, reprovar ou dar erro. Nunca aprovar por omissão.
 - Testar o caminho de erro e de ataque, não só o caminho feliz.
+- Onde uma pessoa copia e cola, testar também a colagem errada e a antiga.
 - Escrever o teste que falha antes de corrigir.
 
 - Pasta temporária não é isolamento. Conferir no programa real, com arquivo falso fora da pasta (`scripts/teste_isolamento.py`).

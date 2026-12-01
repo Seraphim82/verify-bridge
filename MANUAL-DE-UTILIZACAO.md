@@ -100,6 +100,10 @@ Use quando não quiser instalar nada ou quando a entrega for uma imagem. A cada 
 2. botões para **baixar os arquivos** que devem ser anexados no chat (já com nomes neutros);
 3. uma caixa para **colar a resposta** (ou anexar o arquivo revisado) e o botão **"Enviar resposta e continuar"**.
 
+**Parecer da verificadora:** cada pedido leva um código (`VB-...`) que precisa voltar na resposta. Se você colar o parecer de outro pedido, o próprio pedido ou um texto solto, a tela avisa e pede de novo, sem gastar rodada. O código serve para evitar engano de colagem; ele não prova que uma IA escreveu o parecer.
+
+**Texto do criador:** tudo o que você colar vira a entrega, e o filtro não corta o conteúdo dela. Por isso a tela mostra o texto e pergunta **"Isto é só a entrega pronta?"** antes de enviar. Apague explicações e opções extras.
+
 Dicas: para a **verificadora**, abra sempre um **chat novo** (sem histórico) para a análise continuar cega. Para a **criadora**, pode usar a mesma conversa em que a entrega foi criada.
 
 > O Verify Bridge **não automatiza** os sites de chat: os termos de uso das assinaturas proíbem acesso automatizado e a sua conta poderia ser bloqueada. Por isso o modo é assistido — você só copia e cola.
@@ -143,7 +147,7 @@ pequeno (até 256x256) e com boa nitidez.
 - Resolução até 256x256
 ```
 
-Mesmo que o agente criador envie um `.md` bagunçado com seções como `## Justificativa`, `## O que eu fiz`, `## Implementação`, comentários HTML ou blocos de código (` ```python ... ``` `), o **Filtro Cego** remove tudo automaticamente antes de mandar para a IA Verificadora.
+Mesmo que o agente criador envie um `.md` bagunçado com seções como `## Justificativa`, `## O que eu fiz`, `## Implementação`, comentários HTML ou blocos de código (` ```python ... ``` `), o **Filtro Cego** remove essas partes **do Markdown do pedido** antes de mandar para a IA Verificadora. O conteúdo dos arquivos de entrega não é cortado.
 
 ### Referências vs. Entregas
 - **Referências do Usuário (`REF-*`):** arquivos enviados originalmente pelo usuário (ex.: foto ou logotipo original, layout de referência, texto-base).

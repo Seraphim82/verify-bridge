@@ -25,7 +25,7 @@ Coletor e conector de **verificacao cega** entre um **Agente Criador** e um **Ag
 
 - **Stack:** Python 3.10+ (somente biblioteca padrao, **zero dependencias externas**).
 - **Entrada:** arquivo `.md` + artefatos vindos do agente criador.
-- **Filtro cego:** remove justificativas, explicacoes, blocos de codigo, comentarios do criador e bloqueia arquivos de codigo-fonte antes de enviar ao verificador.
+- **Filtro cego:** no Markdown do pedido, remove justificativas, explicacoes, blocos de codigo e comentarios do criador; tambem bloqueia arquivos de codigo-fonte antes de enviar ao verificador. **O filtro nao corta o conteudo das entregas:** o que estiver dentro delas (inclusive explicacoes que o criador escreveu junto) vai para o verificador.
 - **Classificacao objetiva:** rubrica baseada em criterios extraidos do pedido inicial + validacao deterministica de severidade (`critico`, `moderado`, `aceitavel`).
 - **Saida:** prompt enxuto e direto com apenas as correcoes obrigatorias para o criador, repetindo em loop ate que nao restem falhas criticas nem moderadas.
 
