@@ -8,12 +8,12 @@ Atualizado em 30/11/2026. Versão 0.4.0.
 - Documentação de manutenção (passo 6).
 - Commit `93cd07b` enviado ao GitHub (`git push` feito).
 - Revisão cruzada do Antigravity antes da release: itens conferidos, etapas 1 (correções) e 2 (preparação da versão) no commit `9a48f6c`; etapa 3 (pastas permitidas no MCP e senha da tela, aprovada em 30/11) no commit `615638a`, enviado ao GitHub. Detalhes em `ERROS.md`.
-- Correções do Modo Chat achadas no teste no Mac (itens 22 e 23 do `ERROS.md`), **ainda sem commit**.
+- Correções do Modo Chat achadas no teste no Mac (itens 22 e 23 do `ERROS.md`), no commit `ff5a22b`, enviado ao GitHub; CI verde (execuções #23 e #24).
 
 ## Testes
 - 132 testes passando em Linux com Python 3.10 (93 anteriores + 11 em `tests/test_prerelease.py` + 19 em `tests/test_acesso.py` + 9 em `tests/test_modo_chat.py`).
 - Modo Chat corrigido: tela testada em Chromium sem janela (25 verificações, 5 rodadas), com respostas simuladas.
-- No Mac, no `615638a`: 123 testes passando (Python 3.15.2); pelo MCP, no Claude Code e no Antigravity, arquivo permitido verificado por IA real e arquivo de fora bloqueado; tela abre, nega acesso sem senha e o Modo Chat chega ao aviso final. **Não testado no Mac:** as correções do Modo Chat.
+- No Mac, no `615638a`: 123 testes passando (Python 3.15.2); pelo MCP, no Claude Code e no Antigravity, arquivo permitido verificado por IA real e arquivo de fora bloqueado; tela abre, nega acesso sem senha e o Modo Chat chega ao aviso final. Depois, no `ff5a22b`: 132 testes no Mac e, no Modo Chat real, a resposta sem o código do pedido (`{"falhas": []}`) foi recusada com aviso amarelo, sem gastar rodada (1/12). **Não testado no Mac com IA real:** a confirmação da entrega em texto do criador (testada só em Chromium com respostas simuladas).
 - Etapa 3: tela testada em Chromium sem janela (13 verificações, 8 rodadas: com e sem senha, filtro, ciclo no Modo Chat, imagens, download, parar, console sem erros); MCP registrado pelo `install` bloqueou arquivo de fora, mesmo com `base_dir="/"`.
 - `pip install .` real em ambiente virtual (Linux): `install` configurou o Claude Code em uma pasta de teste e o servidor MCP registrado respondeu. Na versão `93cd07b` o mesmo teste falhava.
 - Pacotes linux, mac e windows extraídos e testados (todos em Linux).
@@ -33,10 +33,8 @@ Atualizado em 30/11/2026. Versão 0.4.0.
 | Baixa | GitHub Actions fixadas por versão, não por SHA. |
 
 ## Próxima fase
-**Pausa em 30/11, 18h28. Retomar pelo item 1.**
-1. No Mac, conferir o Modo Chat (sem IA): fechar a tela se estiver aberta e abrir por `Abrir-Mac.command`; IA 2 em Modo Chat; importar `examples/pedido_exemplo.md`; anexar `examples/slogan.txt` em Entregas; Iniciar Conversa; colar `{"falhas": []}`. Esperado: aviso amarelo de resposta não aceita. Depois, Parar e `Ctrl + C`.
-2. Passando, commit (sem o arquivo de revisão) e `git push`; conferir o CI nos 3 sistemas, inclusive o do `615638a` (o último confirmado é o do `93cd07b`, execução #21).
-3. Na hora da release: gerar os pacotes (`python3 scripts/empacotar.py`; os de `dist/` ainda são anteriores à 0.4.0), apagar `REVISAO-V0.4.0-PARA-CLAUDE.md` (temporário, fora do git), criar a tag `v0.4.0` e publicar. Até lá, os links "latest" do README apontam para a release anterior.
+**Retomado em 1/12: itens de conferência no Mac, commit `ff5a22b`, push e CI (#23 e #24, verdes nos 3 sistemas) concluídos. Falta só a release.**
+1. Na hora da release: gerar os pacotes (`python3 scripts/empacotar.py`; os de `dist/` ainda são anteriores à 0.4.0), apagar `REVISAO-V0.4.0-PARA-CLAUDE.md` (temporário, fora do git), criar a tag `v0.4.0` e publicar. Até lá, os links "latest" do README apontam para a release anterior.
 
 Limpeza, se ainda existirem: `~/Desktop/teste-fora.txt` e `~/Desktop/meu-projeto/teste-vb/`.
 
