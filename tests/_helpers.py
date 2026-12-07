@@ -56,7 +56,8 @@ def verdict(*severities: str) -> str:
         }
         for i, sev in enumerate(severities, start=1)
     ]
-    return json.dumps({"criterios": [], "falhas": falhas})
+    criterios = [{"id": "C1", "requisito": "Entrega solicitada", "atendido": True}]
+    return json.dumps({"criterios": criterios, "falhas": falhas})
 
 
 APPROVED = verdict()

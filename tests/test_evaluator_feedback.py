@@ -16,6 +16,26 @@ from verify_bridge.models import (
 
 
 class TestEvaluatorAndFeedback(unittest.TestCase):
+    def test_empty_verdict_cannot_approve(self) -> None:
+        with self.assertRaises(ResponseParseError):
+            evaluate_verifier_response('{"falhas": []}')
+
+    def test_explicit_criteria_require_unique_results_and_keep_original_weight(self) -> None:
+        criterion = {"id": "E1", "peso": "detalhe", "atendido": True}
+        criteria = ("Conter titulo", "Conter data")
+        for incomplete in ([criterion], [criterion, criterion]):
+            with self.assertRaises(ResponseParseError):
+                evaluate_verifier_response(
+                    json.dumps({"criterios": incomplete, "falhas": []}), explicit_criteria=criteria
+                )
+        second = {"id": "E2", "peso": "detalhe", "atendido": False}
+        report = evaluate_verifier_response(
+            json.dumps({"criterios": [criterion, second], "falhas": []}), explicit_criteria=criteria
+        )
+        self.assertFalse(report.approved)
+        self.assertEqual(report.criteria[1].requirement, "Conter data")
+        self.assertEqual(report.counts["critico"], 1)
+
     def test_approves_when_zero_findings(self) -> None:
         raw = json.dumps(
             {

@@ -83,16 +83,11 @@ def verify_once(
     max_parse_retries: int = 1,
     iteration: int = 1,
     include_acceptable_in_prompt: bool = False,
-    reject_on_blocked_files: bool = False,
+    reject_on_blocked_files: bool = True,
 ) -> tuple[VerificationPacket, SanitizationReport, VerificationReport, CorrectionPrompt]:
     """Executa uma rodada completa: coleta -> sanitiza -> verifica -> gera feedback."""
     packet, sanitization = collect_and_sanitize(submission, config=sanitizer_config)
-    # A checagem usa o mesmo pacote que vai para a verificadora: uma segunda
-    # coleta poderia ver outros arquivos e aprovar uma entrega parcial.
-    if reject_on_blocked_files and sanitization.rejected_files:
-        bloqueados = "; ".join(f"{r.path}: {r.reason}" for r in sanitization.rejected_files)
-        raise VerifyBridgeError(f"Verificacao cancelada, ha arquivos bloqueados ou ausentes: {bloqueados}")
-    _require_deliverable(packet, sanitization)
+    _require_deliverable(packet, sanitization, reject_on_blocked_files=reject_on_blocked_files)
     report = _invoke_verifier_with_retry(
         verifier=verifier,
         packet=packet,
@@ -286,8 +281,13 @@ def run_verification_loop(
     )
 
 
-def _require_deliverable(packet: VerificationPacket, audit: SanitizationReport) -> None:
-    """Sem entrega valida nao ha o que verificar, entao nada pode ser aprovado."""
+def _require_deliverable(
+    packet: VerificationPacket, audit: SanitizationReport, *, reject_on_blocked_files: bool = True
+) -> None:
+    """Require a valid delivery and reject partial verification by default."""
+    if reject_on_blocked_files and audit.rejected_files:
+        blocked = "; ".join(f"{r.path}: {r.reason}" for r in audit.rejected_files)
+        raise VerifyBridgeError(f"Verificacao cancelada, ha arquivos bloqueados ou ausentes: {blocked}")
     if any(a.role is ArtifactRole.DELIVERABLE for a in packet.artifacts):
         return
     motivos = "; ".join(f"{Path(r.path).name}: {r.reason}" for r in audit.rejected_files)
@@ -308,7 +308,7 @@ def _invoke_verifier_with_retry(
     for attempt in range(max_parse_retries + 1):
         raw = verifier.verify(packet, system_prompt, repair_instruction=repair)
         try:
-            return evaluate_verifier_response(raw)
+            return evaluate_verifier_response(raw, explicit_criteria=packet.acceptance_criteria)
         except ResponseParseError as exc:
             last_error = exc
             if attempt < max_parse_retries:

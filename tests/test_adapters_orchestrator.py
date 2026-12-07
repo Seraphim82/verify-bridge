@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import sys
 import tempfile
@@ -19,19 +20,32 @@ from verify_bridge.adapters import (
 )
 from verify_bridge.cli import main as cli_main
 from verify_bridge.models import (
+    AdapterError,
     CreatorSubmission,
     LoopStopReason,
     VerificationPacket,
+    VerifyBridgeError,
 )
 from verify_bridge.orchestrator import LoopConfig, run_verification_loop, verify_once
 from verify_bridge.rubric import build_verifier_system_prompt
 from verify_bridge.sanitizer import collect_and_sanitize
 
-from ._helpers import ENTREGA
+from ._helpers import APPROVED, ENTREGA
 from .test_sanitizer import make_png
 
 
 class TestAdapters(unittest.TestCase):
+    def test_openai_compatible_reports_unsupported_pdf(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = Path(tmp) / "entrega.pdf"
+            pdf.write_bytes(b"%PDF-1.4\n")
+            packet, _ = collect_and_sanitize(
+                CreatorSubmission(markdown_text="Avalie o PDF.", deliverable_files=(pdf,))
+            )
+            self.assertEqual(len(packet.artifacts), 1)
+            with self.assertRaisesRegex(AdapterError, "nao envia PDF"):
+                OpenAICompatibleVerifier(model="teste").build_payload(packet, build_verifier_system_prompt())
+
     def test_multimodal_payload_builders_include_base64_images_and_labels(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -88,10 +102,20 @@ class TestAdapters(unittest.TestCase):
                 )
             )
 
+            original = out.read_bytes()
+            out.write_bytes(b"arquivo alterado depois da coleta")
+            payload = OpenAICompatibleVerifier(model="teste").build_payload(
+                packet, build_verifier_system_prompt()
+            )
+            attachments = [part for part in payload["messages"][1]["content"] if part["type"] == "image_url"]
+            encoded = attachments[-1]["image_url"]["url"].split(",", 1)[1]
+            self.assertEqual(base64.b64decode(encoded), original)
+
             # Script verificador inspeciona arquivos visiveis no diretorio isolado
             probe_script = root / "probe.py"
             probe_script.write_text(
-                "import json, os, sys\n"
+                "import json, os, pathlib, sys\n"
+                f"assert (pathlib.Path(sys.argv[1]) / 'OUT-1.png').read_bytes() == {original!r}\n"
                 "files = sorted(os.listdir(sys.argv[1]))\n"
                 "assert 'REF-1.png' in files and 'OUT-1.png' in files, files\n"
                 "assert 'segredo.py' not in files, files\n"
@@ -235,6 +259,25 @@ class TestOrchestrator(unittest.TestCase):
         self.assertIn("[CRITICO]", creator_prompts[0])
         self.assertIn("[MODERADO]", creator_prompts[1])
 
+    def test_partial_delivery_stops_before_calling_verifier(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "ausente.txt"
+            submission = CreatorSubmission(
+                markdown_text="Avalie os dois arquivos.",
+                deliverable_files=(ENTREGA, missing),
+            )
+
+            def unexpected_call(*_args):
+                self.fail("O verificador recebeu um pacote incompleto.")
+
+            verifier = CallableVerifier(unexpected_call)
+            with self.assertRaisesRegex(VerifyBridgeError, "ausente.txt"):
+                verify_once(submission, verifier)
+
+            result = run_verification_loop(submission, verifier, CallableCreator(unexpected_call))
+            self.assertEqual(result.stop_reason, LoopStopReason.INPUT_ERROR)
+            self.assertIn("ausente.txt", result.error)
+
     def test_parse_retry_recovers_from_malformed_response(self) -> None:
         calls: list[str | None] = []
 
@@ -242,7 +285,7 @@ class TestOrchestrator(unittest.TestCase):
             calls.append(repair)
             if repair is None:
                 return "Desculpe, esqueci o JSON!"
-            return json.dumps({"criterios": [], "falhas": []})
+            return APPROVED
 
         _pkt, _aud, report, _corr = verify_once(
             CreatorSubmission(markdown_text="Teste simples.", deliverable_files=(ENTREGA,)),

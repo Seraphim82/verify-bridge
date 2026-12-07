@@ -8,6 +8,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 from verify_bridge.adapters import CallableVerifier
 from verify_bridge.installer import (
@@ -20,7 +21,7 @@ from verify_bridge.mcp_server import (
     resolve_verifier,
     serve_stdio,
 )
-from verify_bridge.models import VerifyBridgeError
+from verify_bridge.models import ArtifactKind, VerifyBridgeError
 
 
 def _make_approved_response() -> str:
@@ -78,7 +79,7 @@ class TestMCPServer(unittest.TestCase):
         self.assertEqual(lines[1]["id"], 2)
         self.assertEqual(lines[1]["result"], {})
         tool_names = {t["name"] for t in lines[2]["result"]["tools"]}
-        self.assertEqual(tool_names, {"verify_status", "verify_delivery", "verify_reset_session"})
+        self.assertEqual(tool_names, {"verify_status", "verify_prepare", "verify_delivery", "verify_reset_session"})
 
     def test_content_length_framing(self) -> None:
         server = MCPServer()
@@ -111,6 +112,59 @@ class TestMCPServer(unittest.TestCase):
         result = resp["result"]
         self.assertFalse(result["isError"])
         self.assertIn("sub_claude", result["structuredContent"]["ready_verifiers"])
+
+    def test_verify_prepare_matches_delivery_without_calling_verifier_or_using_a_round(self) -> None:
+        response = json.dumps({
+            "criterios": [{"id": "E1", "requisito": "Citar a padaria", "atendido": True}],
+            "falhas": [],
+        })
+        factory = Mock(return_value=("gemini", CallableVerifier(lambda *_: response)))
+        server = MCPServer(verifier_factory=factory)
+        arguments = {
+            "request": "Escreva um slogan.",
+            "criteria": ["Citar a padaria"],
+            "deliverable_text": "Trigo Bom, sempre fresquinho.",
+        }
+
+        preview = server.handle_message({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "verify_prepare", "arguments": arguments},
+        })["result"]["structuredContent"]
+        factory.assert_not_called()
+        self.assertTrue(preview["ready"])
+        self.assertEqual(preview["criteria"], [{"id": "E1", "requirement": "Citar a padaria"}])
+        self.assertEqual(preview["artifacts"][0]["label"], "OUT-1")
+
+        delivery = server.handle_message({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": "verify_delivery", "arguments": arguments},
+        })["result"]["structuredContent"]
+        self.assertTrue(delivery["approved"])
+        self.assertEqual(delivery["iteration"], 1)
+        self.assertEqual(preview["request"], delivery["sent_request"])
+        self.assertEqual([a["metadata"] for a in preview["artifacts"]], delivery["sent_artifacts"])
+
+    def test_verify_prepare_reports_blocked_files_and_unsupported_pdf(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "evidencia.pdf").write_bytes(b"%PDF-1.4\n")
+            (root / "codigo.py").write_text("pass", encoding="utf-8")
+            with patch("verify_bridge.mcp_server.owner_allowed_dirs", return_value=(root,)):
+                result = MCPServer().handle_message({
+                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": {"name": "verify_prepare", "arguments": {
+                        "request": "Confira o PDF.",
+                        "base_dir": str(root),
+                        "deliverable_files": ["evidencia.pdf", "codigo.py"],
+                        "verifier": "openai",
+                    }},
+                })["result"]
+        self.assertFalse(result["isError"])
+        preview = result["structuredContent"]
+        self.assertFalse(preview["ready"])
+        self.assertEqual(preview["artifacts"][0]["kind"], ArtifactKind.DOCUMENT.value)
+        self.assertIn("codigo.py", preview["rejected_files"][0]["path"])
+        self.assertIn("nao envia PDF", " ".join(preview["problems"]))
 
     def test_verify_delivery_sanitizes_tracks_stagnation_and_resets(self) -> None:
         captured_packets: list[str] = []

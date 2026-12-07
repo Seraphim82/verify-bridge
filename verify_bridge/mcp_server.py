@@ -21,6 +21,8 @@ import os
 import sys
 import tempfile
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Callable
@@ -35,15 +37,16 @@ from .allowed_dirs import owner_allowed_dirs
 from .endpoints import ALLOWED_HOSTS_ENV, agent_url_allowed, env_key_allowed
 from .models import (
     AdapterError,
+    ArtifactKind,
     CreatorSubmission,
     LoopStopReason,
     VerifyBridgeError,
 )
 from .orchestrator import VerifierAgent, verify_once
-from .sanitizer import SanitizerConfig
+from .sanitizer import SanitizerConfig, collect_and_sanitize
 
 SERVER_NAME = "verify-bridge"
-SERVER_VERSION = "0.4.0"
+SERVER_VERSION = "0.5.0"
 MAX_MESSAGE_BYTES = 10 * 1024 * 1024
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-03-26", "2024-11-05")
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
@@ -330,6 +333,51 @@ def _coerce_path_list(value: Any, field_name: str) -> list[Path]:
     return out
 
 
+@contextmanager
+def _packet_submission(args: dict[str, Any]) -> Iterator[tuple[CreatorSubmission, SanitizerConfig]]:
+    request_text = args.get("request")
+    if not isinstance(request_text, str) or not request_text.strip():
+        raise VerifyBridgeError("Campo 'request' e obrigatorio e deve conter o pedido inicial do usuario.")
+
+    criteria_raw = args.get("criteria")
+    if criteria_raw is not None and not isinstance(criteria_raw, list):
+        raise VerifyBridgeError("Campo 'criteria' deve ser uma lista de strings.")
+
+    ref_paths = _coerce_path_list(args.get("reference_files"), "reference_files")
+    out_paths = _coerce_path_list(args.get("deliverable_files"), "deliverable_files")
+    deliverable_text = args.get("deliverable_text")
+    if deliverable_text is not None and not isinstance(deliverable_text, str):
+        raise VerifyBridgeError("Campo 'deliverable_text' deve ser string.")
+
+    base_dir_raw = args.get("base_dir")
+    base_dir: Path | None = None
+    if isinstance(base_dir_raw, str) and base_dir_raw.strip():
+        base_dir = Path(base_dir_raw.strip()).expanduser().resolve()
+
+    allow_structured = _arg_bool(args, "allow_structured")
+    markdown_text = _build_submission_markdown(request_text, criteria_raw)
+    with tempfile.TemporaryDirectory(prefix="verify-bridge-mcp-") as tmp:
+        # Alem das pastas do dono, so a temporaria onde gravamos `deliverable_text`.
+        sanitizer_cfg = SanitizerConfig(
+            allow_structured_outputs=allow_structured,
+            allowed_dirs=(*owner_allowed_dirs(), Path(tmp).resolve()),
+        )
+        final_out_paths = list(out_paths)
+        if deliverable_text and deliverable_text.strip():
+            tmp_out = Path(tmp) / "entrega_texto.txt"
+            tmp_out.write_text(deliverable_text.strip() + "\n", encoding="utf-8")
+            final_out_paths.append(tmp_out)
+
+        submission = CreatorSubmission(
+            markdown_text=markdown_text,
+            reference_files=tuple(ref_paths),
+            deliverable_files=tuple(final_out_paths),
+            base_dir=base_dir,
+        )
+
+        yield submission, sanitizer_cfg
+
+
 TOOLS_SCHEMA: list[dict[str, Any]] = [
     {
         "name": "verify_status",
@@ -480,6 +528,25 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
 ]
 
 
+# Keep the preview tool's packet inputs aligned with the delivery tool's schema.
+_delivery_schema = next(tool["inputSchema"] for tool in TOOLS_SCHEMA if tool["name"] == "verify_delivery")
+TOOLS_SCHEMA.append({
+    "name": "verify_prepare",
+    "description": "Mostra o pacote cego local, arquivos aceitos ou bloqueados e criterios antes de verify_delivery. "
+                   "Nao chama a IA verificadora nem consome uma rodada.",
+    "inputSchema": {
+        "type": "object",
+        "required": _delivery_schema["required"],
+        "properties": {
+            key: _delivery_schema["properties"][key]
+            for key in ("request", "deliverable_files", "deliverable_text", "reference_files",
+                        "criteria", "base_dir", "allow_structured", "verifier")
+        },
+        "additionalProperties": False,
+    },
+})
+
+
 class MCPServer:
     """Nucleo do servidor MCP do verify-bridge (testavel sem subprocesso)."""
 
@@ -529,7 +596,7 @@ class MCPServer:
                         "version": SERVER_VERSION,
                     },
                     "instructions": (
-                        "Use verify_delivery para enviar entregas do usuario para verificacao cega "
+                        "Use verify_prepare para revisar o pacote localmente. Use verify_delivery para enviar entregas do usuario para verificacao cega "
                         "em outra IA mantendo o contexto vivo da conversa atual. Passe sempre o "
                         "pedido literal do usuario em 'request' e use 'exclude_verifier' com sua "
                         "propria familia de IA para garantir verificacao independente."
@@ -565,6 +632,9 @@ class MCPServer:
             if name == "verify_status":
                 payload = self._tool_verify_status(arguments)
                 return _tool_ok(payload, _format_status_summary(payload))
+            if name == "verify_prepare":
+                payload = self._tool_verify_prepare(arguments)
+                return _tool_ok(payload, _format_prepare_summary(payload))
             if name == "verify_delivery":
                 payload = self._tool_verify_delivery(arguments)
                 return _tool_ok(payload, _format_delivery_summary(payload))
@@ -589,27 +659,49 @@ class MCPServer:
         cleared = self.sessions.reset(sid.strip() if isinstance(sid, str) and sid.strip() else None)
         return {"cleared_sessions": cleared}
 
+    def _tool_verify_prepare(self, args: dict[str, Any]) -> dict[str, Any]:
+        raw_verifier = args.get("verifier", "auto")
+        if not isinstance(raw_verifier, str):
+            raise VerifyBridgeError("Campo 'verifier' deve ser string.")
+        requested = raw_verifier.strip().lower() or "auto"
+        verifier = None if requested == "auto" else VERIFIER_ALIASES.get(requested)
+        if requested != "auto" and verifier is None:
+            raise VerifyBridgeError(f"Verificador desconhecido: {requested}.")
+
+        with _packet_submission(args) as (submission, config):
+            packet, audit = collect_and_sanitize(submission, config=config)
+
+        problems = []
+        if not packet.deliverables:
+            problems.append("Nenhuma entrega valida para verificar.")
+        if audit.rejected_files:
+            problems.append("Corrija os arquivos bloqueados ou ausentes antes de enviar.")
+
+        notes = list(audit.warnings)
+        if any(artifact.kind is ArtifactKind.DOCUMENT for artifact in packet.artifacts):
+            if verifier == "openai":
+                problems.append("O conector compativel com OpenAI nao envia PDF.")
+            elif verifier is None:
+                notes.append("O modo auto ainda nao selecionou um conector. Para PDF por API, use Anthropic ou Gemini.")
+
+        return {
+            "ready": not problems,
+            "request": packet.original_prompt,
+            "criteria": [
+                {"id": f"E{number}", "requirement": requirement}
+                for number, requirement in enumerate(packet.acceptance_criteria, start=1)
+            ],
+            "artifacts": [
+                {"label": a.label, "role": a.role.value, "kind": a.kind.value, "metadata": a.metadata_line}
+                for a in packet.artifacts
+            ],
+            "rejected_files": [item.to_dict() for item in audit.rejected_files],
+            "problems": problems,
+            "notes": notes,
+            "verifier": verifier,
+        }
+
     def _tool_verify_delivery(self, args: dict[str, Any]) -> dict[str, Any]:
-        request_text = args.get("request")
-        if not isinstance(request_text, str) or not request_text.strip():
-            raise VerifyBridgeError("Campo 'request' e obrigatorio e deve conter o pedido inicial do usuario.")
-
-        criteria_raw = args.get("criteria")
-        if criteria_raw is not None and not isinstance(criteria_raw, list):
-            raise VerifyBridgeError("Campo 'criteria' deve ser uma lista de strings.")
-
-        ref_paths = _coerce_path_list(args.get("reference_files"), "reference_files")
-        out_paths = _coerce_path_list(args.get("deliverable_files"), "deliverable_files")
-        deliverable_text = args.get("deliverable_text")
-        if deliverable_text is not None and not isinstance(deliverable_text, str):
-            raise VerifyBridgeError("Campo 'deliverable_text' deve ser string.")
-
-        base_dir_raw = args.get("base_dir")
-        base_dir: Path | None = None
-        if isinstance(base_dir_raw, str) and base_dir_raw.strip():
-            base_dir = Path(base_dir_raw.strip()).expanduser().resolve()
-
-        allow_structured = _arg_bool(args, "allow_structured")
         include_acceptable = _arg_bool(args, "include_acceptable")
         session_id = str(args.get("session_id") or "default").strip() or "default"
         reset_session = _arg_bool(args, "reset_session")
@@ -622,43 +714,24 @@ class MCPServer:
         model = str(args.get("model") or "")
         base_url = str(args.get("base_url") or "")
 
-        if self._verifier_factory is not None:
-            verifier_used, verifier = self._verifier_factory(
-                verifier_name,
-                model=model,
-                base_url=base_url,
-                exclude_verifier=exclude_verifier,
-            )
-        else:
-            verifier_used, verifier = resolve_verifier(
-                verifier_name,
-                model=model,
-                base_url=base_url,
-                exclude_verifier=exclude_verifier,
-                status_checker=self._status_checker,
-            )
+        with _packet_submission(args) as (submission, sanitizer_cfg):
+            if self._verifier_factory is not None:
+                verifier_used, verifier = self._verifier_factory(
+                    verifier_name,
+                    model=model,
+                    base_url=base_url,
+                    exclude_verifier=exclude_verifier,
+                )
+            else:
+                verifier_used, verifier = resolve_verifier(
+                    verifier_name,
+                    model=model,
+                    base_url=base_url,
+                    exclude_verifier=exclude_verifier,
+                    status_checker=self._status_checker,
+                )
 
-        iteration_num = self.sessions.next_iteration(session_id, reset=reset_session)
-        markdown_text = _build_submission_markdown(request_text, criteria_raw)
-        with tempfile.TemporaryDirectory(prefix="verify-bridge-mcp-") as tmp:
-            # Alem das pastas do dono, so a temporaria onde gravamos `deliverable_text`.
-            sanitizer_cfg = SanitizerConfig(
-                allow_structured_outputs=allow_structured,
-                allowed_dirs=(*owner_allowed_dirs(), Path(tmp).resolve()),
-            )
-            final_out_paths = list(out_paths)
-            if deliverable_text and deliverable_text.strip():
-                tmp_out = Path(tmp) / "entrega_texto.txt"
-                tmp_out.write_text(deliverable_text.strip() + "\n", encoding="utf-8")
-                final_out_paths.append(tmp_out)
-
-            submission = CreatorSubmission(
-                markdown_text=markdown_text,
-                reference_files=tuple(ref_paths),
-                deliverable_files=tuple(final_out_paths),
-                base_dir=base_dir,
-            )
-
+            iteration_num = self.sessions.next_iteration(session_id, reset=reset_session)
             # Aprovar so uma parte do que foi pedido seria um falso "aprovado".
             packet, sanitization, report, correction = verify_once(
                 submission,
@@ -666,7 +739,6 @@ class MCPServer:
                 sanitizer_config=sanitizer_cfg,
                 iteration=iteration_num,
                 include_acceptable_in_prompt=include_acceptable,
-                reject_on_blocked_files=True,
             )
 
         session_info = self.sessions.record(
@@ -726,6 +798,16 @@ def _tool_error(message: str) -> dict[str, Any]:
         "content": [{"type": "text", "text": f"ERRO: {message}"}],
         "isError": True,
     }
+
+
+def _format_prepare_summary(payload: dict[str, Any]) -> str:
+    lines = ["PACOTE PRONTO PARA ENVIO" if payload["ready"] else "PACOTE PRECISA DE AJUSTES"]
+    lines.extend(f"- {item}" for item in payload["problems"])
+    lines.extend(f"- {item['path']}: {item['reason']}" for item in payload["rejected_files"])
+    lines.extend(f"- {item['id']}: {item['requirement']}" for item in payload["criteria"])
+    lines.extend(f"- {item['metadata']}" for item in payload["artifacts"])
+    lines.extend(f"- {item}" for item in payload["notes"])
+    return "\n".join(lines)
 
 
 def _format_status_summary(payload: dict[str, Any]) -> str:

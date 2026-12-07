@@ -173,7 +173,7 @@ class ManualVerifier:
         for art in packet.artifacts:
             neutral = f"{art.label}{art.path.suffix.lower()}"
             served = f"chat_v{self._round}_{neutral}"
-            (self.workdir / served).write_bytes(art.path.read_bytes())
+            (self.workdir / served).write_bytes(art.read_bytes())
             files.append({"name": neutral, "url": f"/api/runs/{self.run_id}/files/{served}"})
 
         sys_text = system_prompt if not repair_instruction else f"{system_prompt}\n\n{repair_instruction}"

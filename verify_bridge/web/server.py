@@ -703,7 +703,7 @@ def _snapshot_artifacts(
         }
         if art.kind is ArtifactKind.IMAGE:
             snap_name = f"snap_r{iteration}_{art.label}{art.path.suffix.lower()}"
-            shutil.copy2(art.path, workdir / snap_name)
+            (workdir / snap_name).write_bytes(art.read_bytes())
             info["url"] = f"/api/runs/{run_id}/files/{snap_name}"
         elif art.kind is ArtifactKind.TEXT and art.text_excerpt:
             info["text"] = art.text_excerpt[:2000]

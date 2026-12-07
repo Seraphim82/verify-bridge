@@ -1,6 +1,16 @@
 # STATUS
 
-Atualizado em 30/11/2026. Versão 0.4.0.
+Atualizado em 07/12/2026. Versão em preparação: 0.5.0.
+
+## Versão 0.5.0
+
+- O MCP ganhou a prévia local `verify_prepare` para revisar pedido, critérios e anexos antes de enviar.
+- A aprovação exige parecer sobre todos os critérios explícitos. Anexos ausentes ou rejeitados interrompem a rodada.
+- Para publicar, aguardar o CI da PR e usar o commit integrado em `main` como destino da tag `v0.5.0`. Anexar os ZIPs de Windows, macOS e Linux à release.
+
+## Histórico da versão 0.4.0
+
+A versão 0.4.0 foi publicada. As seções abaixo registram os testes e as pendências identificadas durante sua preparação.
 
 ## Feito
 - Servidor MCP, instalador (`install`) e skill para Antigravity, Claude Code, Codex e Cursor.
@@ -31,12 +41,6 @@ Atualizado em 30/11/2026. Versão 0.4.0.
 | Baixa | Testes no Python 3.15 mostram `ResourceWarning` de respostas HTTP de erro não fechadas (sem falha). |
 | Baixa | `plugin.json` e `mcp_config.json` usam `python3` sem `PYTHONPATH` (problema no Windows). |
 | Baixa | GitHub Actions fixadas por versão, não por SHA. |
-
-## Próxima fase
-**Retomado em 1/12: itens de conferência no Mac, commit `ff5a22b`, push e CI (#23 e #24, verdes nos 3 sistemas) concluídos. Falta só a release.**
-1. Na hora da release: gerar os pacotes (`python3 scripts/empacotar.py`; os de `dist/` ainda são anteriores à 0.4.0), apagar `REVISAO-V0.4.0-PARA-CLAUDE.md` (temporário, fora do git), criar a tag `v0.4.0` e publicar. Até lá, os links "latest" do README apontam para a release anterior.
-
-Limpeza, se ainda existirem: `~/Desktop/teste-fora.txt` e `~/Desktop/meu-projeto/teste-vb/`.
 
 ## Teste de isolamento (30/11/2026, rodado no Mac)
 

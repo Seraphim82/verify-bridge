@@ -39,6 +39,39 @@ feedback straight back into this conversation.
      in this thread to fix only the blocking items (`critico` and `moderado`),
      preserving everything that already passed.
 
+## Prepare a blind test packet
+
+If the request involves checking a workflow or an interface, prepare the packet
+before calling `verify_delivery`. The Verifier should be able to compare the
+expected and observed behavior using the packet alone.
+
+1. **Create fictional test cases.** Use synthetic names, records and inputs.
+   Cover the main workflow and any error or empty state required by the user's
+   request. For each case, write the starting state, user actions and expected
+   visible result in plain language. Point to the relevant attachment by filename.
+2. **Prepare screens and evidence.** For a visual workflow, show the relevant
+   screens using the fictional data. Label mockups as **expected examples**.
+   Where the product can be run, exercise the same scenario and attach captures
+   of the actual output as **observed results**. If only a mockup is available,
+   label the case as a design review and state which behavior remains untested.
+3. **Package the checker instructions and artifacts.** Save the cases and
+   instructions as a short `teste-cego.md` and include it in `deliverable_files`
+   with the screenshots or outputs. Use `reference_files` for the user's original
+   references. Keep the user's literal request in `request` and their explicit
+   requirements in `criteria`. Send observable evidence and the steps to check
+   it. Leave source code, executable test scripts, implementation notes and
+   real user data out of the packet.
+4. **Check the packet before sending.** Confirm that each required behavior has
+   a case and that each cited attachment exists, opens and is in an allowed
+   folder. Mark missing evidence as unverified. On a new round, refresh the
+   observed results for the cases affected by your changes.
+
+For example, to check a PDF upload, use a fictional `relatorio-exemplo.pdf` and
+write: "Choose the sample PDF and select Upload. Check whether the filename
+and the success confirmation appear." Attach the resulting screen captured
+with that file. If a mockup shows where the confirmation should appear, label
+it as an expected example.
+
 ## Workflow
 
 1. **(Optional) Check available verifiers** if unsure what is logged in:
@@ -46,6 +79,12 @@ feedback straight back into this conversation.
      `sub_antigravity`, `sub_codex`) or API keys (`gemini`, `anthropic`,
      `openai`) are ready.
 2. **Run a blind verification round:**
+   - For workflows or interfaces, prepare the blind test packet above first.
+   - Call `verify_prepare` with the same request, criteria, files and explicit
+     verifier (if any) that you will use for delivery. Review the numbered
+     criteria and attachments against your test cases. Resolve any problems
+     before sending. `ready` means the files passed local checks; confirm
+     separately that the observed evidence covers each case.
    - Call `verify_delivery` with:
      - `request`: the user's literal initial request
      - `deliverable_files`: paths to the output files to check (images, PDF,
@@ -66,7 +105,7 @@ feedback straight back into this conversation.
      - Apply **only** the mandatory fixes listed in `correction_prompt`, using
        your full live conversation context and workspace files.
      - Update the deliverable file(s) in place (avoid creating stray files
-       unless needed) and call `verify_delivery` again with the **same**
+       unless needed), run `verify_prepare` again, and send with the **same**
        `session_id`.
    - If `should_stop` is `true` (`stagnated` or `max_iterations` reached):
      - Stop looping immediately. Present the remaining blocking findings and
