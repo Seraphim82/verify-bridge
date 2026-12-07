@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import os
 import shlex
-import shutil
 import signal
 import subprocess
 import tempfile
@@ -92,6 +91,11 @@ class OpenAICompatibleVerifier:
             {"type": "text", "text": render_raw_packet_text(packet)}
         ]
         for art in packet.artifacts:
+            if art.kind is ArtifactKind.DOCUMENT:
+                raise AdapterError(
+                    f"O conector compativel com OpenAI nao envia PDF ({art.label}). "
+                    "Selecione um verificador que aceite documentos."
+                )
             if art.kind is ArtifactKind.IMAGE:
                 b64 = encode_artifact_base64(art)
                 user_content.append({"type": "text", "text": f"Imagem {art.label}:"})
@@ -335,7 +339,7 @@ class CLIVerifier:
             # Copia apenas artefatos validados com nomes neutros (REF-1.png, OUT-1.png).
             for art in packet.artifacts:
                 dest = workdir / f"{art.label}{art.path.suffix.lower()}"
-                shutil.copy2(art.path, dest)
+                dest.write_bytes(art.read_bytes())
 
             tokens = (
                 _split_command(self.command)

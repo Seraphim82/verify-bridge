@@ -294,6 +294,7 @@ class SanitizerConfig:
     # Quando definido, so aceita arquivos dentro destas pastas, qualquer que seja
     # a `base_dir`. Usado pelo MCP, onde quem escolhe os caminhos e o agente.
     allowed_dirs: tuple[Path, ...] | None = None
+    max_packet_bytes: int = 64 * 1024 * 1024
 
 
 @dataclass
@@ -397,7 +398,8 @@ def collect_and_sanitize(
 
     artifacts: list[Artifact] = []
     artifacts.extend(_validate_artifacts(all_refs, ArtifactRole.REFERENCE, cfg, rejected_files))
-    artifacts.extend(_validate_artifacts(all_outs, ArtifactRole.DELIVERABLE, cfg, rejected_files))
+    remaining = cfg.max_packet_bytes - sum(artifact.size_bytes for artifact in artifacts)
+    artifacts.extend(_validate_artifacts(all_outs, ArtifactRole.DELIVERABLE, cfg, rejected_files, remaining))
 
     packet = VerificationPacket(
         original_prompt=original_prompt,
@@ -653,19 +655,26 @@ def _validate_artifacts(
     role: ArtifactRole,
     cfg: SanitizerConfig,
     rejected: list[RejectedFile],
+    remaining: int | None = None,
 ) -> list[Artifact]:
     prefix = "REF" if role is ArtifactRole.REFERENCE else "OUT"
     valid: list[Artifact] = []
     counter = 1
+    if remaining is None:
+        remaining = cfg.max_packet_bytes
 
     for path in paths:
         name_lower = path.name.lower()
         ext = path.suffix.lower()
 
         try:
-            real = path.resolve(strict=False)
-            exists, is_file = path.exists(), path.is_file()
-            size = path.stat().st_size if is_file else 0
+            real = path.resolve(strict=True)
+            if not real.is_file():
+                rejected.append(RejectedFile(str(path), role, "caminho nao e um arquivo regular"))
+                continue
+        except FileNotFoundError:
+            rejected.append(RejectedFile(str(path), role, "arquivo nao encontrado"))
+            continue
         except (OSError, RuntimeError, ValueError):
             rejected.append(RejectedFile(str(path), role, "caminho invalido ou inacessivel"))
             continue
@@ -673,105 +682,76 @@ def _validate_artifacts(
         if is_sensitive_path(path, real):
             rejected.append(RejectedFile(str(path), role, "arquivo ou pasta sensivel bloqueado"))
             continue
-
-        # Link simbolico nao pode disfarcar o tipo real do arquivo.
         if real.suffix.lower() != ext:
             rejected.append(RejectedFile(str(path), role, "link aponta para outro tipo de arquivo"))
             continue
-
         if name_lower in BLOCKED_FILENAMES or ext in BLOCKED_CODE_EXTENSIONS:
             rejected.append(RejectedFile(str(path), role, "codigo-fonte/config bloqueado"))
             continue
 
-        if not exists:
-            rejected.append(RejectedFile(str(path), role, "arquivo nao encontrado"))
+        width = height = None
+        text_excerpt = None
+        if ext in IMAGE_EXTENSIONS:
+            kind, limit, category = ArtifactKind.IMAGE, cfg.max_image_bytes, "imagem"
+        elif ext in DOCUMENT_EXTENSIONS:
+            kind, limit, category = ArtifactKind.DOCUMENT, cfg.max_document_bytes, "documento"
+        elif ext in TEXT_EXTENSIONS or (cfg.allow_structured_outputs and ext in STRUCTURED_OUTPUT_EXTENSIONS):
+            kind, limit, category = ArtifactKind.TEXT, cfg.max_text_bytes, "arquivo de texto"
+        else:
+            rejected.append(
+                RejectedFile(str(path), role, f"extensao '{ext or '(sem extensao)'}' nao permitida para verificacao cega")
+            )
             continue
 
-        if not is_file:
-            rejected.append(RejectedFile(str(path), role, "caminho nao e um arquivo regular"))
+        try:
+            with real.open("rb") as stream:
+                content = stream.read(min(limit, remaining) + 1)
+        except OSError:
+            rejected.append(RejectedFile(str(path), role, "arquivo inacessivel"))
             continue
 
-        if size == 0:
+        if not content:
             rejected.append(RejectedFile(str(path), role, "arquivo vazio"))
             continue
+        if len(content) > limit:
+            rejected.append(RejectedFile(str(path), role, f"{category} excede limite de tamanho"))
+            continue
 
-        if ext in IMAGE_EXTENSIONS:
-            if size > cfg.max_image_bytes:
-                rejected.append(RejectedFile(str(path), role, "imagem excede limite de tamanho"))
-                continue
-            header = path.read_bytes()[:65536]
-            detected = _inspect_image_header(header)
+        if len(content) > remaining:
+            rejected.append(RejectedFile(str(path), role, "pacote excede limite total de tamanho"))
+            continue
+
+        if kind is ArtifactKind.IMAGE:
+            detected = _inspect_image_header(content[:65536])
             if detected is None:
-                rejected.append(
-                    RejectedFile(str(path), role, "conteudo nao corresponde a imagem valida")
-                )
+                rejected.append(RejectedFile(str(path), role, "conteudo nao corresponde a imagem valida"))
                 continue
             mime_type, width, height = detected
-            valid.append(
-                Artifact(
-                    label=f"{prefix}-{counter}",
-                    role=role,
-                    kind=ArtifactKind.IMAGE,
-                    path=path.resolve(),
-                    mime_type=mime_type,
-                    size_bytes=size,
-                    width=width,
-                    height=height,
-                )
-            )
-            counter += 1
-            continue
-
-        if ext in DOCUMENT_EXTENSIONS:
-            if size > cfg.max_document_bytes:
-                rejected.append(RejectedFile(str(path), role, "documento excede limite de tamanho"))
-                continue
-            if not path.read_bytes()[:5].startswith(b"%PDF-"):
+        elif kind is ArtifactKind.DOCUMENT:
+            if not content.startswith(b"%PDF-"):
                 rejected.append(RejectedFile(str(path), role, "PDF invalido"))
                 continue
-            valid.append(
-                Artifact(
-                    label=f"{prefix}-{counter}",
-                    role=role,
-                    kind=ArtifactKind.DOCUMENT,
-                    path=path.resolve(),
-                    mime_type="application/pdf",
-                    size_bytes=size,
-                )
-            )
-            counter += 1
-            continue
+            mime_type = "application/pdf"
+        else:
+            mime_type = mimetypes.guess_type(path.name)[0] or "text/plain"
+            text_excerpt = _compact_text(_normalize_raw_text(content.decode("utf-8", errors="replace")))
 
-        allowed_text = TEXT_EXTENSIONS | (
-            STRUCTURED_OUTPUT_EXTENSIONS if cfg.allow_structured_outputs else frozenset()
-        )
-        if ext in allowed_text:
-            if size > cfg.max_text_bytes:
-                rejected.append(RejectedFile(str(path), role, "arquivo de texto excede limite"))
-                continue
-            raw_text = path.read_bytes().decode("utf-8", errors="replace")
-            mime = mimetypes.guess_type(path.name)[0] or "text/plain"
-            valid.append(
-                Artifact(
-                    label=f"{prefix}-{counter}",
-                    role=role,
-                    kind=ArtifactKind.TEXT,
-                    path=path.resolve(),
-                    mime_type=mime,
-                    size_bytes=size,
-                    text_excerpt=_compact_text(_normalize_raw_text(raw_text)),
-                )
-            )
-            counter += 1
-            continue
-
-        rejected.append(
-            RejectedFile(
-                str(path),
-                role,
-                f"extensao '{ext or '(sem extensao)'}' nao permitida para verificacao cega",
+        valid.append(
+            Artifact(
+                label=f"{prefix}-{counter}",
+                role=role,
+                kind=kind,
+                path=real,
+                mime_type=mime_type,
+                size_bytes=len(content),
+                width=width,
+                height=height,
+                text_excerpt=text_excerpt,
+                content=content,
             )
         )
+        remaining -= len(content)
+        counter += 1
 
     return valid
 

@@ -67,7 +67,7 @@ class TestNoFalseApproval(_Temp):
                 self.assertFalse(evaluate_verifier_response(raw).approved)
 
     def test_json_de_exemplo_sem_chaves_do_schema_e_ignorado(self) -> None:
-        raw = 'Exemplo {"a":1}. Resultado: {"criterios":[],"falhas":[]}'
+        raw = 'Exemplo {"a":1}. Resultado: {"criterios":[{"id":"C1","requisito":"Entrega solicitada","atendido":true}],"falhas":[]}'
         self.assertTrue(evaluate_verifier_response(raw).approved)
 
     def test_sem_entrega_valida_nao_chama_verificador(self) -> None:

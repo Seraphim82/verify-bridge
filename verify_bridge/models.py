@@ -101,6 +101,13 @@ class Artifact:
     width: int | None = None
     height: int | None = None
     text_excerpt: str | None = None
+    content: bytes | None = field(default=None, repr=False, compare=False)
+
+    def read_bytes(self) -> bytes:
+        """Return the validated bytes for packets collected by the bridge."""
+        if self.content is not None:
+            return self.content
+        return self.path.read_bytes()
 
     @property
     def metadata_line(self) -> str:

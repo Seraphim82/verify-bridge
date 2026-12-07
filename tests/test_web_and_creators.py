@@ -61,7 +61,7 @@ class TestHttpCreatorsAndCancel(unittest.TestCase):
         cancel.set()
         res = run_verification_loop(
             CreatorSubmission(markdown_text="Pedido qualquer."),
-            CallableVerifier(lambda _p, _s, _r: '{"criterios":[],"falhas":[]}'),
+            CallableVerifier(lambda _p, _s, _r: APPROVED),
             CallableCreator(lambda _c, prev, _r: prev),
             config=LoopConfig(max_iterations=5, cancel_event=cancel),
         )

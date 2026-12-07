@@ -15,7 +15,7 @@
 
 Requisito: Python 3.10+. O programa dentro dos tres pacotes e o mesmo; muda so o atalho e o LEIA-ME.
 
-**Versoes anteriores (tags):** [todas as Releases](https://github.com/Seraphim82/verify-bridge/releases) · [todas as tags](https://github.com/Seraphim82/verify-bridge/tags) — `v0.4.0` (atual: MCP, instalador e skill), `v0.3.3`, `v0.3.2`, `v0.3.1`, `v0.3.0`, `v0.2.0` (ultima com o exemplo do peixe).
+**Versoes anteriores (tags):** [todas as Releases](https://github.com/Seraphim82/verify-bridge/releases) · [todas as tags](https://github.com/Seraphim82/verify-bridge/tags) — `v0.4.0` (MCP, instalador e skill), `v0.3.3`, `v0.3.2`, `v0.3.1`, `v0.3.0`, `v0.2.0` (ultima com o exemplo do peixe).
 
 Para gerar os pacotes localmente: `python3 scripts/empacotar.py` (saem em `dist/`).
 
@@ -55,11 +55,17 @@ Coletor e conector de **verificacao cega** entre um **Agente Criador** e um **Ag
 3. O `evaluator.py` aplica garantias deterministicas em codigo:
    - Se um criterio `essencial` falhar, qualquer achado vinculado e promovido a `critico` (e se nenhum achado foi emitido, um `critico` e sintetizado).
    - Se um criterio `importante` falhar sem achado, um `moderado` e sintetizado.
-   - A rodada so e `APROVADO` quando **`critico == 0` e `moderado == 0`** (sem falhas ou apenas `aceitavel`).
+   - A rodada so e `APROVADO` quando o parecer avalia pelo menos um criterio, cobre todos os criterios explicitos (`E1`, `E2`, etc.) e tem **`critico == 0` e `moderado == 0`**. Criterios explicitos sao obrigatorios.
+
+A verificacao para se algum arquivo listado estiver ausente ou for bloqueado. O pacote tem limite total de 64 MiB, alem dos limites por arquivo.
+
+Para avaliar PDFs por API, selecione o conector Anthropic ou Gemini. O conector compativel com OpenAI recusa rodadas com documentos PDF.
 
 ## Uso rapido
 
 ### Usar direto na conversa do seu agente (MCP + Skill — recomendado)
+
+Use `verify_prepare` para conferir o pedido sanitizado, os criterios numerados e os arquivos aceitos ou bloqueados antes de chamar `verify_delivery`. A previa e local e nao consome rodada. `ready` confirma as checagens do pacote, enquanto a cobertura do teste depende das evidencias anexadas.
 
 Mantem a **IA Criadora dentro da conversa viva** (com todo o contexto, decisoes e arquivos do projeto) enquanto o `verify-bridge` abre uma **conversa 100% nova e cega** na IA Verificadora e devolve o parecer direto no chat atual.
 

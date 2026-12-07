@@ -65,7 +65,9 @@ _VERDICT_KEYS = frozenset({"criterios", "criteria", "falhas", "findings", "issue
 _FENCE_JSON_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 
 
-def evaluate_verifier_response(raw_response: str) -> VerificationReport:
+def evaluate_verifier_response(
+    raw_response: str, *, explicit_criteria: tuple[str, ...] = ()
+) -> VerificationReport:
     """Interpreta e valida a resposta do agente verificador.
 
     Regras deterministicas de aprovacao:
@@ -103,14 +105,22 @@ def evaluate_verifier_response(raw_response: str) -> VerificationReport:
     if raw_findings is None and not raw_criteria:
         raise ResponseParseError("Resposta sem lista de 'falhas' e sem 'criterios' avaliados.")
 
-    criteria = _parse_criteria(raw_criteria, notes)
+    expected = {f"E{number}": requirement for number, requirement in enumerate(explicit_criteria, start=1)}
+    criteria = _parse_criteria(raw_criteria, expected)
     criteria_by_id = {c.id: c for c in criteria}
+    if len(criteria_by_id) != len(criteria):
+        raise ResponseParseError("Parecer contem IDs de criterios duplicados.")
+    missing = expected.keys() - criteria_by_id.keys()
+    if missing:
+        raise ResponseParseError(f"Criterios explicitos sem avaliacao: {', '.join(sorted(missing))}.")
 
     findings = _parse_findings(raw_findings, criteria_by_id, notes)
     findings = _enforce_criterion_consistency(criteria, findings, notes)
     findings = _deduplicate_findings(findings)
 
     has_blocking = any(f.is_blocking for f in findings)
+    if not has_blocking and not criteria:
+        raise ResponseParseError("Parecer sem criterios avaliados nao pode aprovar.")
     status = VerificationStatus.REPROVADO if has_blocking else VerificationStatus.APROVADO
 
     # Verifica se o verificador declarou aprovado=true em contradicao com falhas bloqueantes.
@@ -201,28 +211,26 @@ def _iter_balanced_braces(text: str) -> list[str]:
     return results
 
 
-def _parse_criteria(raw: Any, notes: list[str]) -> list[CriterionResult]:
+def _parse_criteria(raw: list[Any] | None, expected: dict[str, str]) -> list[CriterionResult]:
     if raw is None:
-        return []
-    if not isinstance(raw, list):
-        notes.append("Campo 'criterios' ignorado por nao ser lista.")
         return []
 
     parsed: list[CriterionResult] = []
     for idx, item in enumerate(raw, start=1):
         if not isinstance(item, dict):
-            continue
+            raise ResponseParseError(f"Criterio na posicao {idx} deve ser um objeto.")
         cid = str(item.get("id") or f"C{idx}").strip()
-        req = str(item.get("requisito") or item.get("requirement") or "").strip()
+        req = expected.get(cid) or str(item.get("requisito") or item.get("requirement") or "").strip()
         if not req:
-            continue
+            raise ResponseParseError(f"Criterio {cid} sem requisito.")
         weight_raw = str(item.get("peso") or item.get("weight") or "importante")
         weight = _WEIGHT_MAP.get(normalize_label(weight_raw), CriterionWeight.IMPORTANTE)
         passed_val = item.get("atendido")
         if passed_val is None:
             passed_val = item.get("passed")
-        passed = _to_bool(passed_val)
-        parsed.append(CriterionResult(id=cid, requirement=req, weight=weight, passed=passed))
+        if cid in expected:
+            weight = CriterionWeight.ESSENCIAL
+        parsed.append(CriterionResult(id=cid, requirement=req, weight=weight, passed=_to_bool(passed_val)))
     return parsed
 
 

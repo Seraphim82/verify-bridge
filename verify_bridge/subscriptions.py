@@ -370,7 +370,7 @@ class SubscriptionVerifier:
             names: list[str] = []
             for art in packet.artifacts:
                 name = f"{art.label}{art.path.suffix.lower()}"
-                shutil.copy2(art.path, workdir / name)
+                (workdir / name).write_bytes(art.read_bytes())
                 names.append(name)
 
             sys_text = system_prompt if not repair_instruction else f"{system_prompt}\n\n{repair_instruction}"

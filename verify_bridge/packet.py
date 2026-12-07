@@ -21,8 +21,8 @@ def render_raw_packet_text(packet: VerificationPacket) -> str:
     if packet.acceptance_criteria:
         parts.append("")
         parts.append("CRITERIOS_EXPLICITOS:")
-        for item in packet.acceptance_criteria:
-            parts.append(f"- {item}")
+        for number, item in enumerate(packet.acceptance_criteria, start=1):
+            parts.append(f"- E{number}: {item}")
 
     if packet.artifacts:
         parts.append("")
@@ -43,7 +43,7 @@ def render_raw_packet_text(packet: VerificationPacket) -> str:
 
 def encode_artifact_base64(artifact: Artifact) -> str:
     """Codifica um artefato binario em Base64 sob demanda."""
-    return base64.b64encode(artifact.path.read_bytes()).decode("ascii")
+    return base64.b64encode(artifact.read_bytes()).decode("ascii")
 
 
 def write_raw_packet_file(packet: VerificationPacket, output_path: Path) -> Path:
