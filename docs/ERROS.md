@@ -54,6 +54,10 @@ O código do item 22 evita engano de colagem; não prova que uma IA escreveu o p
 
 O item 21 está no JavaScript, que os testes do projeto não executam: ao mexer em `app.js`, testar o Modo Chat no navegador.
 
+## 07/12/2026 · Preparação da v0.5.0
+
+- O teste de prévia e ciclo completo da tela reutilizava um arquivo Python bloqueado no cenário que deveria concluir três rodadas. O ciclo agora usa só a imagem permitida. A prévia continua conferindo a rejeição do arquivo Python.
+
 ## Como evitar
 - Checar e usar o mesmo dado: não ler duas vezes o que decide a aprovação.
 - Todo bloqueio novo precisa de um teste do que deve continuar passando.

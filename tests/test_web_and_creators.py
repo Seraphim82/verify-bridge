@@ -152,6 +152,7 @@ class TestWebUIAPI(unittest.TestCase):
         # 2. Inicia conversa com IAs falsas: critico -> moderado -> aprovado
         run_payload = {
             **ex,
+            "deliverable_files": ex["deliverable_files"][:1],
             **scripted_agents(
                 Path(self.tmp.name),
                 [verdict("critico", "moderado"), verdict("moderado"), verdict("aceitavel")],
