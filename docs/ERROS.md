@@ -68,7 +68,19 @@ O item 21 está no JavaScript, que os testes do projeto não executam: ao mexer 
 - Revisão de segurança feita nesta mudança: o pedido guarda o destino real do caminho (trocar um atalho depois do pedido não muda o que é liberado); a aprovação e o uso conferem a pasta de novo; motivo, nome do pedinte e caminhos aparecem escapados na tela; trecho não aceita texto livre do criador (só caminho, linhas e critério); trecho fora das pastas, sensível, de configuração ou com chave privada cancela a rodada.
 - Ao testar: o primeiro teste do atalho supunha que a aprovação recusaria um atalho trocado para `.aws`. Na verdade o pedido já guarda o destino real, o que é mais seguro; o teste foi reescrito para conferir isso.
 
+## 19/12/2026 · Bateria de testes com IA real e de segurança (Mac)
+
+| # | Gravidade | Sintoma | Correção |
+|---|---|---|---|
+| 26 | Alta | Trecho de código enviava o segredo à outra IA quando o nome era em português (`senha`, `chave_api`, `segredo`) ou o formato era outro: `password: str = "..."`, `password = ("...")`, senha em endereço de banco, `Bearer` (reproduzido com valores falsos). | `redact_secrets` reconhece os nomes em português e esses formatos, no arquivo inteiro antes do corte (o valor pode estar em outra linha que o nome). |
+| 27 | Alta | Segredo dentro de entrega ou referência em texto (`.txt`, `.md`, `.csv` e estruturados) passava inteiro. | `find_secret`: o arquivo é bloqueado, com aviso do tipo e da linha, sem mostrar o valor. A entrega não é alterada. |
+| 28 | Média | Docstring com justificativa do criador passava quando o Python tinha erro de sintaxe. | Leitor próprio para esse caso (`_strip_python_broken`): tira textos soltos e, na dúvida, tira a mais. |
+
+- Ao corrigir: a primeira versão dos padrões travava com texto malformado (`senha_senha_...`). Medido antes do commit; as repetições agora têm teto e há um teste para isso.
+- Testes em `tests/test_segredos.py`, inclusive do que deve continuar passando ("Senha: mínimo 8 caracteres", e-mail, endereço, chave Pix só com números).
+
 ## Como evitar
+- Padrão de texto novo: medir com arquivo grande e malformado, não só conferir se acha o que deve.
 - Checar e usar o mesmo dado: não ler duas vezes o que decide a aprovação.
 - Todo bloqueio novo precisa de um teste do que deve continuar passando.
 - Na dúvida, reprovar ou dar erro. Nunca aprovar por omissão.
@@ -79,6 +91,7 @@ O item 21 está no JavaScript, que os testes do projeto não executam: ao mexer 
 - Pasta temporária não é isolamento. Conferir no programa real, com arquivo falso fora da pasta (`scripts/teste_isolamento.py`).
 
 ## Mudanças de comportamento
+- Arquivo de texto que pareça conter senha ou chave não é mais enviado: a rodada é cancelada com o tipo e a linha. Para seguir, retire o valor do arquivo.
 - O criador por assinatura não altera mais os arquivos direto na sua pasta: arquivos novos que ele criar são descartados, e se falhar ou for parado no meio, as entregas ficam como estavam.
 - O criador pela assinatura Claude também exige a versão nova.
 - A verificação pela assinatura Claude exige Claude Code 2.1.248 ou mais novo. Versão antiga dá erro pedindo `claude update`; a ponte não tenta de novo sem a proteção.

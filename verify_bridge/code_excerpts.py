@@ -86,19 +86,36 @@ LANGUAGES: dict[str, _Lang] = {
 }
 
 # Valores que parecem segredo viram [removido] (protecao extra; arquivos
-# sensiveis ja sao barrados antes).
+# sensiveis ja sao barrados antes). Nomes em ingles e em portugues.
+_SECRET_NAME = (
+    r"(?:api[ _-]?key|secret(?!ari|ary)|token|passw(?:or)?d|passphrase|pwd|private[ _-]?key|access[ _-]?key"
+    r"|senha|segredo|credencia(?:l|is)|chave[ _-]?(?:de[ _-]?|da[ _-]?)?(?:api|acesso|secreta|privada))"
+)
+# nome = "valor", "nome": "valor", nome: tipo = "valor", nome = ("valor"), nome == "valor"
 _SECRET_ASSIGN_RE = re.compile(
-    r"""(?ix)
-    ((?:api[_-]?key|apikey|secret|token|passw(?:or)?d|pwd|private[_-]?key|access[_-]?key|client[_-]?secret)
-     [\w-]*["']?\s*(?::=|=>|=|:)\s*)
-    (["'`])(?:(?!\2).){4,}\2
+    rf"""(?ix)
+    (?P<antes>{_SECRET_NAME}
+     [\w-]{{0,60}}["']?\s*
+     (?::\s*[a-z_][\w.\[\],|\ ]{{0,60}}=|:=|=>|!?={{1,3}}|:)
+     [\s(]*(?P<prefixo>[rbuf]{{0,2}}))
+    (?:(?P<tripla>\"\"\"|\'\'\')(?P<longo>(?s:.)*?)(?P=tripla)
+      |(?P<aspas>["'`])(?P<curto>(?:(?!(?P=aspas)).){{4,}})(?P=aspas))
     """
 )
+_SECRET_URL_RE = re.compile(r"""(://[^\s/:@"'<>]*:)(?![{$%<\[])[^\s/@"']+(?=@)""")
+_SECRET_AUTH_RE = re.compile(r"\b((?:Bearer|Basic)\s+)(?=[\w.~+/=-]*\d)[\w.~+/=-]{12,}", re.IGNORECASE)
 _SECRET_TOKEN_RE = re.compile(
     r"\b(?:sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}"
     r"|xox[abpr]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
 )
 _PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
+# Em texto corrido (entrega .txt, .md, .csv): "Senha do painel: abc12345".
+# Repeticoes com teto: texto malformado nao pode travar o filtro.
+_SECRET_PROSE_RE = re.compile(
+    rf"""(?i){_SECRET_NAME}s?(?:[_-][\w-]{{0,60}})?(?!\w)(?:[ \t]{{1,4}}\w{{1,40}}){{0,3}}[*_`"' \t]{{0,8}}(?:=>|={{1,3}}|:)"""
+    r"""[*_`"' \t]{0,12}(?P<valor>[^\s"'`*,;<>]{6,})"""
+)
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+\.?")
 
 
 class ExcerptError(ValueError):
@@ -119,7 +136,7 @@ def strip_comments(source: str, lang: _Lang) -> list[str]:
         try:
             return _strip_python(source)
         except (tokenize.TokenError, IndentationError, SyntaxError):
-            pass  # arquivo com erro de sintaxe: cai no leitor generico
+            return _strip_python_broken(source)
     return _strip_generic(source, lang)
 
 
@@ -140,6 +157,61 @@ def _strip_python(source: str) -> list[str]:
         if tok.type not in skip:
             prev_sig = tok.type
     return _blank_spans(lines, spans)
+
+
+_PY_QUOTE_RE = re.compile(r"""[rbuf]{0,2}(\"\"\"|\'\'\'|"|')""", re.IGNORECASE)
+
+
+def _strip_python_broken(source: str) -> list[str]:
+    """Python com erro de sintaxe: tira comentarios e textos soltos (docstrings).
+
+    Na duvida tira a mais: texto sozinho na linha sai, e aspas triplas nunca
+    fechadas apagam ate o fim do arquivo.
+    """
+    out: list[str] = []
+    i, n = 0, len(source)
+    linha_limpa = True  # so espaco (ou texto ja apagado) antes deste ponto da linha
+
+    def apagar(fim: int) -> None:
+        out.append("".join("\n" if ch == "\n" else " " for ch in source[i:fim]))
+
+    while i < n:
+        if source[i] == "#":
+            fim = source.find("\n", i)
+            fim = n if fim < 0 else fim
+            apagar(fim)
+            i = fim
+            continue
+        no_meio = i > 0 and (source[i - 1].isalnum() or source[i - 1] == "_")
+        m = None if no_meio and source[i] not in "\"'" else _PY_QUOTE_RE.match(source, i)
+        if m is None:
+            out.append(source[i])
+            linha_limpa = source[i] == "\n" or (linha_limpa and source[i].isspace())
+            i += 1
+            continue
+        aspas, fim, fechou = m[1], m.end(), False
+        while fim < n:
+            if source[fim] == "\\":
+                fim += 2
+            elif source.startswith(aspas, fim):
+                fim, fechou = fim + len(aspas), True
+                break
+            elif source[fim] == "\n" and len(aspas) == 1:
+                break
+            else:
+                fim += 1
+        fim = min(fim, n)
+        depois = fim
+        while depois < n and source[depois] in " \t\r":
+            depois += 1
+        solto = linha_limpa and (depois >= n or source[depois] in "\n#")
+        if solto or (len(aspas) == 3 and not fechou):
+            apagar(fim)
+        else:
+            out.append(source[i:fim])
+            linha_limpa = False
+        i = fim
+    return "".join(out).split("\n")
 
 
 def _blank_spans(lines: list[str], spans: list[tuple[tuple[int, int], tuple[int, int]]]) -> list[str]:
@@ -201,9 +273,48 @@ def _strip_generic(source: str, lang: _Lang) -> list[str]:
     return "".join(out).split("\n")
 
 
-def redact_secrets(line: str) -> str:
-    line = _SECRET_ASSIGN_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}[removido]{m.group(2)}", line)
-    return _SECRET_TOKEN_RE.sub("[removido]", line)
+def redact_secrets(text: str) -> str:
+    """Troca valores que parecem segredo por [removido], sem mudar o numero de linhas."""
+
+    def trocar(m: re.Match[str]) -> str:
+        valor = m["longo"] if m["tripla"] else m["curto"]
+        if "f" in m["prefixo"].lower() and "{" in valor:
+            return m[0]  # f-string montada com variavel: o valor nao esta no codigo
+        aspas = m["tripla"] or m["aspas"]
+        return f"{m['antes']}{aspas}[removido]" + "\n" * valor.count("\n") + aspas
+
+    text = _SECRET_ASSIGN_RE.sub(trocar, text)
+    text = _SECRET_URL_RE.sub(r"\1[removido]", text)
+    text = _SECRET_AUTH_RE.sub(r"\1[removido]", text)
+    return _SECRET_TOKEN_RE.sub("[removido]", text)
+
+
+def _valor_parece_segredo(valor: str) -> bool:
+    """Letras com numero ou simbolo. Palavra comum, e-mail, endereco e modelo a preencher nao contam."""
+    if valor[0] in "[{$%(" or "://" in valor or _EMAIL_RE.fullmatch(valor):
+        return False
+    return bool(re.search(r"[A-Za-z]", valor) and re.search(r"[0-9@#$%]", valor))
+
+
+def find_secret(text: str) -> tuple[str, int] | None:
+    """Primeiro segredo aparente num texto: (tipo, linha). Nunca devolve o valor."""
+    achados = [
+        (m.start(), tipo)
+        for regex, tipo in (
+            (_PRIVATE_KEY_RE, "chave privada"),
+            (_SECRET_TOKEN_RE, "chave de acesso"),
+            (_SECRET_URL_RE, "senha em endereco"),
+            (_SECRET_AUTH_RE, "credencial de autorizacao"),
+        )
+        if (m := regex.search(text))
+    ]
+    prosa = next((m for m in _SECRET_PROSE_RE.finditer(text) if _valor_parece_segredo(m["valor"])), None)
+    if prosa:
+        achados.append((prosa.start("valor"), "senha ou chave"))
+    if not achados:
+        return None
+    posicao, tipo = min(achados)
+    return tipo, text.count("\n", 0, posicao) + 1
 
 
 def build_excerpt(request: CodeExcerptRequest, real: Path) -> tuple[str, _Lang, int]:
@@ -234,13 +345,13 @@ def build_excerpt(request: CodeExcerptRequest, real: Path) -> tuple[str, _Lang, 
     if any(_PRIVATE_KEY_RE.search(line) for line in original):
         raise ExcerptError("trecho contem chave privada")
 
-    stripped = strip_comments(source, lang)[start - 1 : end]
+    # No arquivo inteiro, antes do corte: o valor pode estar em outra linha que o nome.
+    stripped = redact_secrets("\n".join(strip_comments(source, lang))).split("\n")[start - 1 : end]
     kept: list[str] = []
     for number, (before, after) in enumerate(zip(original, stripped), start=start):
         text = after.rstrip()
         if not text.strip():
             continue  # linha vazia ou que era so comentario
-        text = redact_secrets(text)
         if len(text) > MAX_LINE_CHARS:
             text = text[:MAX_LINE_CHARS] + " [linha cortada]"
         kept.append(f"{number:>5} | {text}")
