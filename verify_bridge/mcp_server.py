@@ -47,7 +47,7 @@ from .orchestrator import VerifierAgent, verify_once
 from .sanitizer import SanitizerConfig, collect_and_sanitize
 
 SERVER_NAME = "verify-bridge"
-SERVER_VERSION = "0.5.0"
+SERVER_VERSION = "0.6.0"
 MAX_MESSAGE_BYTES = 10 * 1024 * 1024
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-03-26", "2024-11-05")
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
