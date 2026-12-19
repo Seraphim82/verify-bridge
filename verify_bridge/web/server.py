@@ -52,6 +52,7 @@ PUBLIC_PATHS = frozenset({"/", "/index.html"})  # alem destes, so /static/ abre 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 SAFE_FILENAME_RE = re.compile(r"[^a-zA-Z0-9._-]+")
 MAX_REQUEST_BYTES = 25 * 1024 * 1024  # 25 MB para uploads multimodais locais
+DRAIN_LIMIT_BYTES = 1024 * 1024  # corpo de POST recusado lido ate este tamanho
 SESSION_RETENTION_SECONDS = 30 * 60  # pasta da execucao e apagada 30 min apos terminar
 INLINE_RUN_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
 CONTENT_SECURITY_POLICY = (
@@ -183,11 +184,33 @@ class _RequestHandler(BaseHTTPRequestHandler):
         return "VerifyBridge"
 
     def end_headers(self) -> None:
+        self._discard_unread_body()
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", CONTENT_SECURITY_POLICY)
         super().end_headers()
+
+    def _discard_unread_body(self) -> None:
+        """Le e descarta o corpo de um POST recusado antes de responder.
+
+        Fechar a conexao com dados nao lidos faz o Windows abortar a conexao
+        (WinError 10053) e o cliente perde a resposta, como o 401.
+        """
+        if self.command != "POST" or getattr(self, "_body_consumed", True):
+            return
+        self._body_consumed = True
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = -1
+        if 0 < length <= DRAIN_LIMIT_BYTES:
+            try:
+                self.rfile.read(length)
+            except OSError:
+                self.close_connection = True
+        elif length != 0:
+            self.close_connection = True
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         # Mantem terminal limpo; erros criticos sao enviados via HTTP/SSE.
@@ -336,6 +359,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self._send_json({"error": "Rota nao encontrada."}, HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
+        self._body_consumed = False
         if not self._host_is_allowed() or not self._origin_is_allowed():
             return
         parsed = urllib.parse.urlparse(self.path)
@@ -591,6 +615,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             )
             return None
         raw = self.rfile.read(length)
+        self._body_consumed = True
         try:
             data = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):

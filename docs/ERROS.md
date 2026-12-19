@@ -1,6 +1,6 @@
 # ERROS (sintoma, correção, como evitar)
 
-Testes de regressão: `tests/test_hardening.py`, `tests/test_prerelease.py`, `tests/test_acesso.py`, `tests/test_modo_chat.py`, `tests/test_pedido_de_acesso.py` e `tests/test_trechos_de_codigo.py`.
+Testes de regressão: `tests/test_hardening.py`, `tests/test_prerelease.py`, `tests/test_acesso.py`, `tests/test_modo_chat.py`, `tests/test_pedido_de_acesso.py`, `tests/test_trechos_de_codigo.py`, `tests/test_segredos.py` e `tests/test_corpo_recusado.py`.
 
 ## 30/11/2026 · Revisão de segurança
 
@@ -78,6 +78,12 @@ O item 21 está no JavaScript, que os testes do projeto não executam: ao mexer 
 
 - Ao corrigir: a primeira versão dos padrões travava com texto malformado (`senha_senha_...`). Medido antes do commit; as repetições agora têm teto e há um teste para isso.
 - Testes em `tests/test_segredos.py`, inclusive do que deve continuar passando ("Senha: mínimo 8 caracteres", e-mail, endereço, chave Pix só com números).
+
+## 19/12/2026 · Preparação da v0.6.0
+
+| # | Gravidade | Sintoma | Correção |
+|---|---|---|---|
+| 29 | Baixa | No CI, Windows com Python 3.10, o teste da senha da tela falhou às vezes com `WinError 10053` em `/api/runs/abc/reply` (visto no `7700b9f`). A tela respondia 401 sem ler o corpo do POST e fechava a conexão; no Windows isso aborta a conexão e o cliente perde a resposta. | O servidor lê e descarta o corpo de um POST recusado (até 1 MiB) antes de responder; acima disso, fecha a conexão. Testes em `tests/test_corpo_recusado.py`. Não reproduz em Linux nem no Mac; a confirmação é o CI do Windows. |
 
 ## Como evitar
 - Padrão de texto novo: medir com arquivo grande e malformado, não só conferir se acha o que deve.
