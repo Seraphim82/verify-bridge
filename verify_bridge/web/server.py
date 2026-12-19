@@ -43,7 +43,7 @@ from ..manual import CHAT_URLS, ManualChannel, ManualCreator, ManualVerifier, pa
 from ..orchestrator import CreatorAgent, LoopConfig, VerifierAgent, run_verification_loop
 from ..packet import render_raw_packet_text
 from ..sanitizer import SanitizerConfig, collect_and_sanitize
-from .. import subscriptions
+from .. import access_requests, subscriptions
 
 SUBSCRIPTION_PREFIX = "sub_"
 TOKEN_HEADER = "X-Verify-Bridge-Token"
@@ -295,6 +295,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if path == "/api/access":
+            self._send_json(_access_view())
+            return
+
         # /api/runs/<id> , /api/runs/<id>/events , /api/runs/<id>/files/<name>
         parts = [p for p in path.split("/") if p]
         if len(parts) >= 3 and parts[0] == "api" and parts[1] == "runs":
@@ -354,6 +358,21 @@ class _RequestHandler(BaseHTTPRequestHandler):
             return
 
         parts = [p for p in path.split("/") if p]
+        if len(parts) == 4 and parts[:2] == ["api", "access"] and parts[3] in ("approve", "deny", "revoke"):
+            # So a tela com a senha chega aqui: a IA pede pelo MCP, o dono decide.
+            try:
+                if parts[3] == "revoke":
+                    if not access_requests.revoke(parts[2]):
+                        self._send_json({"error": "Liberacao nao encontrada."}, HTTPStatus.NOT_FOUND)
+                        return
+                else:
+                    access_requests.decide(parts[2], approve=parts[3] == "approve")
+            except VerifyBridgeError as exc:
+                self._send_json({"error": str(exc), **_access_view()}, HTTPStatus.CONFLICT)
+                return
+            self._send_json(_access_view())
+            return
+
         if len(parts) == 4 and parts[:2] == ["api", "subscriptions"] and parts[3] == "login":
             try:
                 info = subscriptions.start_login(parts[2])
@@ -623,6 +642,16 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(raw)
+
+
+def _access_view() -> dict[str, Any]:
+    data = access_requests.snapshot()
+    keys = ("id", "paths", "reason", "requester", "created_at", "approved_at", "expires_at")
+    return {
+        "pending": [{k: item.get(k) for k in keys if k in item} for item in data["pending"]],
+        "grants": [{k: item.get(k) for k in keys if k in item} for item in data["grants"]],
+        "grant_hours": access_requests.GRANT_SECONDS // 3600,
+    }
 
 
 def _safe_name(name: str, fallback: str) -> str:

@@ -102,6 +102,8 @@ class Artifact:
     height: int | None = None
     text_excerpt: str | None = None
     content: bytes | None = field(default=None, repr=False, compare=False)
+    # Descricao neutra extra (ex.: trecho de codigo, linhas e criterio ligado).
+    note: str | None = None
 
     def read_bytes(self) -> bytes:
         """Return the validated bytes for packets collected by the bridge."""
@@ -115,6 +117,8 @@ class Artifact:
         parts = [f"{self.label} ({self.role.value}, {self.mime_type}, {_format_bytes(self.size_bytes)})"]
         if self.width is not None and self.height is not None:
             parts.append(f"{self.width}x{self.height}px")
+        if self.note:
+            parts.append(self.note)
         return " | ".join(parts)
 
     def to_dict(self) -> dict[str, Any]:
@@ -174,6 +178,8 @@ class CreatorSubmission:
     reference_files: tuple[Path, ...] = ()
     deliverable_files: tuple[Path, ...] = ()
     base_dir: Path | None = None
+    # Trechos de codigo (CodeExcerptRequest), cada um ligado a um criterio E<n>.
+    code_excerpts: tuple[Any, ...] = ()
 
 
 @dataclass(frozen=True)

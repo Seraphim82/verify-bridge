@@ -27,13 +27,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Callable
 
-from . import subscriptions
+from . import access_requests, subscriptions
 from .adapters import (
     AnthropicVerifier,
     GeminiVerifier,
     OpenAICompatibleVerifier,
 )
 from .allowed_dirs import owner_allowed_dirs
+from .code_excerpts import MAX_EXCERPTS, MAX_LINES_PER_EXCERPT, CodeExcerptRequest
 from .endpoints import ALLOWED_HOSTS_ENV, agent_url_allowed, env_key_allowed
 from .models import (
     AdapterError,
@@ -333,6 +334,37 @@ def _coerce_path_list(value: Any, field_name: str) -> list[Path]:
     return out
 
 
+def _coerce_excerpts(value: Any) -> tuple[CodeExcerptRequest, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise VerifyBridgeError("Campo 'code_excerpts' deve ser uma lista de trechos.")
+    if len(value) > MAX_EXCERPTS:
+        raise VerifyBridgeError(f"No maximo {MAX_EXCERPTS} trechos de codigo por rodada.")
+    out: list[CodeExcerptRequest] = []
+    allowed = {"path", "start_line", "end_line", "criterion"}
+    for item in value:
+        if not isinstance(item, dict) or set(item) - allowed:
+            raise VerifyBridgeError(
+                "Cada trecho deve ter so 'path', 'start_line', 'end_line' e 'criterion' (sem texto livre)."
+            )
+        path = item.get("path")
+        criterion = item.get("criterion")
+        if not isinstance(path, str) or not path.strip():
+            raise VerifyBridgeError("Trecho sem 'path'.")
+        if not isinstance(criterion, str) or not criterion.strip():
+            raise VerifyBridgeError("Trecho sem 'criterion' (ex.: 'E1').")
+        start = _arg_int(item, "start_line", 0, 10_000_000)
+        end = _arg_int(item, "end_line", 0, 10_000_000)
+        out.append(CodeExcerptRequest(Path(path.strip()).expanduser(), start, end, criterion.strip()))
+    return tuple(out)
+
+
+def _active_allowed_dirs() -> tuple[Path, ...]:
+    """Lista do dono + pedidos de acesso que ele aprovou e ainda valem."""
+    return tuple(dict.fromkeys((*owner_allowed_dirs(), *access_requests.granted_paths())))
+
+
 @contextmanager
 def _packet_submission(args: dict[str, Any]) -> Iterator[tuple[CreatorSubmission, SanitizerConfig]]:
     request_text = args.get("request")
@@ -355,12 +387,13 @@ def _packet_submission(args: dict[str, Any]) -> Iterator[tuple[CreatorSubmission
         base_dir = Path(base_dir_raw.strip()).expanduser().resolve()
 
     allow_structured = _arg_bool(args, "allow_structured")
+    excerpts = _coerce_excerpts(args.get("code_excerpts"))
     markdown_text = _build_submission_markdown(request_text, criteria_raw)
     with tempfile.TemporaryDirectory(prefix="verify-bridge-mcp-") as tmp:
         # Alem das pastas do dono, so a temporaria onde gravamos `deliverable_text`.
         sanitizer_cfg = SanitizerConfig(
             allow_structured_outputs=allow_structured,
-            allowed_dirs=(*owner_allowed_dirs(), Path(tmp).resolve()),
+            allowed_dirs=(*_active_allowed_dirs(), Path(tmp).resolve()),
         )
         final_out_paths = list(out_paths)
         if deliverable_text and deliverable_text.strip():
@@ -373,6 +406,7 @@ def _packet_submission(args: dict[str, Any]) -> Iterator[tuple[CreatorSubmission
             reference_files=tuple(ref_paths),
             deliverable_files=tuple(final_out_paths),
             base_dir=base_dir,
+            code_excerpts=excerpts,
         )
 
         yield submission, sanitizer_cfg
@@ -475,6 +509,27 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                     "description": "Permite artefatos estruturados (.html, .svg, .json, .xml) como entrega verificavel.",
                     "default": False,
                 },
+                "code_excerpts": {
+                    "type": "array",
+                    "maxItems": MAX_EXCERPTS,
+                    "description": (
+                        "Opcional: trechos curtos de codigo quando um criterio so pode ser conferido no codigo. "
+                        f"Ate {MAX_EXCERPTS} trechos de ate {MAX_LINES_PER_EXCERPT} linhas, cada um ligado a um "
+                        "criterio (E1 = primeiro item de 'criteria'). A ponte tira comentarios, docstrings e valores "
+                        "que parecam segredo. Arquivo de codigo inteiro continua bloqueado."
+                    ),
+                    "items": {
+                        "type": "object",
+                        "required": ["path", "start_line", "end_line", "criterion"],
+                        "properties": {
+                            "path": {"type": "string", "description": "Arquivo de codigo dentro das pastas permitidas."},
+                            "start_line": {"type": "integer", "minimum": 1},
+                            "end_line": {"type": "integer", "minimum": 1},
+                            "criterion": {"type": "string", "description": "Criterio ligado: 'E1', 'E2'..."},
+                        },
+                        "additionalProperties": False,
+                    },
+                },
                 "session_id": {
                     "type": "string",
                     "description": "Identificador da tarefa para rastrear numero da rodada e estagnacao.",
@@ -540,7 +595,37 @@ TOOLS_SCHEMA.append({
         "properties": {
             key: _delivery_schema["properties"][key]
             for key in ("request", "deliverable_files", "deliverable_text", "reference_files",
-                        "criteria", "base_dir", "allow_structured", "verifier")
+                        "criteria", "base_dir", "allow_structured", "code_excerpts", "verifier")
+        },
+        "additionalProperties": False,
+    },
+})
+
+
+TOOLS_SCHEMA.append({
+    "name": "verify_request_access",
+    "description": (
+        "Pede ao dono da maquina acesso a uma pasta ou arquivo que a verificadora precisa ver. "
+        "NAO libera nada sozinho: o pedido fica pendente ate o dono aprovar com um clique na tela do "
+        "Verify Bridge (python3 -m verify_bridge ui, quadro 'Pedidos de acesso'). Aprovado, vale 2 horas. "
+        "Use verify_status para ver se ja foi aprovado. Nunca edite a lista de pastas por conta propria."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "required": ["paths", "reason"],
+        "properties": {
+            "paths": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": 1,
+                "maxItems": access_requests.MAX_PATHS_PER_REQUEST,
+                "description": "Pastas ou arquivos (o menor possivel). Disco inteiro e pasta pessoal sao recusados.",
+            },
+            "reason": {
+                "type": "string",
+                "description": "Uma frase para o dono: o que a verificadora precisa conferir ali. Nao vai para a verificadora.",
+            },
+            "base_dir": {"type": "string", "description": "Pasta base para caminhos relativos."},
         },
         "additionalProperties": False,
     },
@@ -560,6 +645,7 @@ class MCPServer:
         self._status_checker = status_checker
         self.sessions = SessionTracker()
         self._initialized = False
+        self._client_name = ""
 
     def handle_message(self, message: dict[str, Any]) -> dict[str, Any] | None:
         """Processa uma mensagem JSON-RPC 2.0 e retorna a resposta (ou None para notificacoes)."""
@@ -584,6 +670,9 @@ class MCPServer:
                 else DEFAULT_PROTOCOL_VERSION
             )
             self._initialized = True
+            client = params.get("clientInfo") if isinstance(params, dict) else None
+            if isinstance(client, dict) and isinstance(client.get("name"), str):
+                self._client_name = client["name"]
             return _jsonrpc_result(
                 req_id,
                 {
@@ -596,6 +685,7 @@ class MCPServer:
                         "version": SERVER_VERSION,
                     },
                     "instructions": (
+                        "Se faltar acesso a uma pasta, use verify_request_access e espere o dono aprovar. "
                         "Use verify_prepare para revisar o pacote localmente. Use verify_delivery para enviar entregas do usuario para verificacao cega "
                         "em outra IA mantendo o contexto vivo da conversa atual. Passe sempre o "
                         "pedido literal do usuario em 'request' e use 'exclude_verifier' com sua "
@@ -638,6 +728,9 @@ class MCPServer:
             if name == "verify_delivery":
                 payload = self._tool_verify_delivery(arguments)
                 return _tool_ok(payload, _format_delivery_summary(payload))
+            if name == "verify_request_access":
+                payload = self._tool_verify_request_access(arguments)
+                return _tool_ok(payload, _format_access_summary(payload))
             if name == "verify_reset_session":
                 payload = self._tool_verify_reset_session(arguments)
                 return _tool_ok(payload, _format_reset_summary(payload))
@@ -650,7 +743,51 @@ class MCPServer:
     def _tool_verify_status(self, args: dict[str, Any]) -> dict[str, Any]:
         refresh = _arg_bool(args, "refresh")
         status = _available_verifiers(refresh=refresh, status_checker=self._status_checker)
-        return {**status, "allowed_dirs": [str(p) for p in owner_allowed_dirs()]}
+        acesso = access_requests.snapshot()
+        return {
+            **status,
+            "allowed_dirs": [str(p) for p in owner_allowed_dirs()],
+            "granted_access": [
+                {"id": g.get("id"), "paths": g.get("paths", []), "expires_at": g.get("expires_at")}
+                for g in acesso["grants"]
+            ],
+            "pending_access_requests": [
+                {"id": p.get("id"), "paths": p.get("paths", []), "expires_at": p.get("expires_at")}
+                for p in acesso["pending"]
+            ],
+            "denied_access_requests": [{"id": d.get("id"), "paths": d.get("paths", [])} for d in acesso["decided"]],
+        }
+
+    def _tool_verify_request_access(self, args: dict[str, Any]) -> dict[str, Any]:
+        paths = _coerce_path_list(args.get("paths"), "paths")
+        if not paths:
+            raise VerifyBridgeError("Informe ao menos uma pasta ou arquivo em 'paths'.")
+        base_raw = args.get("base_dir")
+        base = Path(base_raw.strip()).expanduser() if isinstance(base_raw, str) and base_raw.strip() else None
+        if base is not None and not base.is_absolute():
+            raise VerifyBridgeError("'base_dir' deve ser um caminho absoluto.")
+        resolved = [
+            (p.expanduser() if p.expanduser().is_absolute() else (base / p if base else p))
+            for p in paths
+        ]
+        ja_liberadas = _active_allowed_dirs()
+        if all(p.is_absolute() and _inside(p, ja_liberadas) for p in resolved):
+            return {
+                "status": "ja_permitido",
+                "paths": [str(p) for p in resolved],
+                "message": "Esses caminhos ja estao liberados. Pode verificar.",
+            }
+        request = access_requests.create_request(resolved, args.get("reason"), requester=self._client_name)
+        return {
+            "status": "pendente",
+            "request_id": request["id"],
+            "paths": request["paths"],
+            "expires_at": request["expires_at"],
+            "message": (
+                "Pedido registrado. Avise o usuario: ele aprova com um clique na tela do Verify Bridge "
+                "(python3 -m verify_bridge ui, quadro 'Pedidos de acesso'). Depois confira com verify_status."
+            ),
+        }
 
     def _tool_verify_reset_session(self, args: dict[str, Any]) -> dict[str, Any]:
         sid = args.get("session_id")
@@ -775,6 +912,23 @@ class MCPServer:
         }
 
 
+def _inside(path: Path, bases: tuple[Path, ...]) -> bool:
+    try:
+        real = path.resolve(strict=False)
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return any(real.is_relative_to(base) for base in bases)
+
+
+def _format_access_summary(payload: dict[str, Any]) -> str:
+    lines = ["ACESSO JA LIBERADO" if payload["status"] == "ja_permitido" else "PEDIDO DE ACESSO PENDENTE (o dono precisa aprovar)"]
+    if payload.get("request_id"):
+        lines.append(f"- Pedido: {payload['request_id']}")
+    lines.extend(f"- {p}" for p in payload["paths"])
+    lines.append(payload["message"])
+    return "\n".join(lines)
+
+
 def _jsonrpc_result(req_id: Any, result: dict[str, Any]) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
@@ -825,6 +979,12 @@ def _format_status_summary(payload: dict[str, Any]) -> str:
     lines.extend(f"- {pasta}" for pasta in pastas)
     if not pastas:
         lines.append("- (nenhuma: so deliverable_text funciona; o dono define com install --allow-dir PASTA)")
+    for grant in payload.get("granted_access") or []:
+        lines.append(f"- liberado pelo dono (pedido {grant['id']}, por tempo limitado): {', '.join(grant['paths'])}")
+    for pending in payload.get("pending_access_requests") or []:
+        lines.append(f"- aguardando o dono aprovar (pedido {pending['id']}): {', '.join(pending['paths'])}")
+    for denied in payload.get("denied_access_requests") or []:
+        lines.append(f"- recusado pelo dono (pedido {denied['id']}): {', '.join(denied['paths'])}")
     lines.append("")
     lines.append("APIs no ambiente:")
     for name, ok in payload.get("env_apis", {}).items():

@@ -78,6 +78,10 @@ python3 -m verify_bridge install --allow-dir ~/MeusProjetos  # pastas de onde o 
 
 **Pastas do MCP:** o agente so consegue enviar arquivos que estejam nas pastas que **voce** liberar com `--allow-dir` (repita para varias; a nova lista substitui a anterior, e reinstalar sem o parametro a mantem). Sem nenhuma pasta, nenhum arquivo e enviado; so texto passado direto. Atalhos que saem da pasta sao bloqueados, e o disco ou a pasta pessoal inteira nao sao aceitos. Para o Antigravity verificar o que ele gera, libere tambem a pasta `brain` dele (ex.: `~/.gemini/antigravity/brain`). O limite vale para o envio pelo MCP; ele nao restringe o que o proprio agente le ou grava no computador.
 
+**Pedido de acesso:** quando falta uma pasta, a IA pede pelo MCP (`verify_request_access`) e o pedido aparece no quadro **Pedidos de acesso** da tela (`python3 -m verify_bridge ui`). Voce aprova ou recusa com um clique; a aprovacao vale 2 horas e pode ser revogada antes. A IA nao consegue aprovar sozinha, e disco inteiro, pasta pessoal e pastas de segredo sao recusados. Os pedidos ficam em `~/.verify-bridge` (ou `VERIFY_BRIDGE_HOME`).
+
+**Trechos de codigo:** arquivo de codigo inteiro continua bloqueado. Pelo MCP, a IA pode mandar ate 5 trechos de ate 40 linhas, cada um ligado a um criterio (`E1`, `E2`...); a ponte tira comentarios, docstrings e valores que parecem segredo antes de enviar.
+
 O registro aponta para esta pasta: se mover ou renomear, rode o `install` de novo. Quem preferir pode instalar antes com `pip install .` (em um ambiente virtual) e rodar o mesmo comando.
 
 Depois de reiniciar o agente (ou recarregar os servidores MCP), basta pedir na propria conversa:

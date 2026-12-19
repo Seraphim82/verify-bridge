@@ -152,10 +152,12 @@ Mesmo que o agente criador envie um `.md` bagunçado com seções como `## Justi
 ### Referências vs. Entregas
 - **Referências do Usuário (`REF-*`):** arquivos enviados originalmente pelo usuário (ex.: foto ou logotipo original, layout de referência, texto-base).
 - **Entregas do Criador (`OUT-*`):** arquivos produzidos pela IA Criadora que precisam ser verificados.
+- **Trechos de código (`COD-*`):** partes curtas de código, sem comentários, ligadas a um critério (veja abaixo).
 
 ### Arquivos aceitos e arquivos bloqueados
 - **Aceitos por padrão:** imagens (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp` — validadas pelo conteúdo real do arquivo), documentos (`.pdf`) e texto simples (`.txt`, `.md`, `.csv`).
-- **Bloqueados sempre:** qualquer código-fonte ou configuração (`.py`, `.js`, `.ts`, `.go`, `.java`, `.sh`, `.yaml`, `.toml`, `.env`, `Dockerfile`, etc.) para garantir que a IA Verificadora nunca leia o código.
+- **Bloqueados sempre como arquivo inteiro:** qualquer código-fonte ou configuração (`.py`, `.js`, `.ts`, `.go`, `.java`, `.sh`, `.yaml`, `.toml`, `.env`, `Dockerfile`, etc.), para a IA Verificadora não ler o código todo.
+- **Trechos de código (só pelo MCP):** quando um critério só pode ser conferido no código, a IA criadora pode mandar até 5 trechos de até 40 linhas cada (120 no total), cada um ligado a um critério (`E1`, `E2`...). A ponte tira comentários, docstrings e valores que parecem senha ou chave; a verificadora recebe o trecho como texto (`COD-1`), sem o nome do arquivo. Arquivos de configuração (`.yaml`, `.toml`, `.env`...) não aceitam trecho.
 - **Opcionais:** marque **"Permitir HTML/SVG/JSON"** no painel central se a entrega final for um desses formatos.
 
 ---
