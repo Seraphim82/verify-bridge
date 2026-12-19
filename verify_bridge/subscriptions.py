@@ -14,7 +14,10 @@ Regras de seguranca e de cegueira:
   renomeados (REF-1.png, OUT-1.png). A pasta sozinha NAO isola: quem impede ler
   o resto do disco sao as opcoes de cada programa (ver scripts/teste_isolamento.py).
 - Antigravity: o bloqueio observado vem da recusa automatica do modo sem tela e
-  depende das permissoes do usuario. Codex: isolamento ainda nao testado.
+  depende das permissoes do usuario.
+- Codex: perfil de permissao proprio (so a pasta temporaria e o minimo do
+  sistema), aplicado pelo sandbox do sistema. O AGENTS.md pessoal ainda entra no
+  contexto: o Codex nao tem opcao para desliga-lo.
 - No Claude Code, `--setting-sources ""` impede que hooks, memorias e CLAUDE.md
   do usuario entrem no contexto do verificador.
 """
@@ -115,21 +118,78 @@ def _agy_creator(prompt: str, model: str) -> tuple[list[str], str | None]:
     return argv + ["-p", prompt], None
 
 
+# Caminhos para fora do sandbox: conectores da conta, navegador, plugins e hooks.
+CODEX_DISABLED_FEATURES = (
+    "apps", "plugins", "hooks", "browser_use", "browser_use_external", "in_app_browser",
+    "computer_use", "image_generation", "multi_agent",
+)
+
+
+def _codex_base(access: str) -> list[str]:
+    """`codex exec` preso a pasta temporaria. `access`: "read" ou "write" nessa pasta.
+
+    NAO usar `--sandbox read-only` nem `workspace-write`: os dois deixam LER o
+    computador inteiro. Opcao que a versao instalada nao conheca da erro, e a
+    ponte nao repete sem a protecao.
+    """
+    found = shutil.which("codex")
+    # Pelo caminho real: no perfil fechado, o auxiliar do Codex (abrir imagem, editar
+    # arquivo) nao consegue se executar atraves de atalhos.
+    program = os.path.realpath(found) if found else "codex"
+    rules: dict[str, object] = {":minimal": "read", ":workspace_roots": {".": access}}
+    if os.name != "nt":
+        rules.update({"/tmp": "none", "/private/tmp": "none"})
+    if found:
+        real = Path(program)
+        # Instalado pelo npm, o programa de verdade fica num pacote vizinho.
+        npm = next((p for p in real.parents if p.name == "@openai"), None)
+        rules[str(npm or real)] = "read"
+
+    def toml(value: object) -> str:
+        if isinstance(value, dict):
+            return "{" + ",".join(f"{json.dumps(k)}={toml(v)}" for k, v in value.items()) + "}"
+        return json.dumps(value, ensure_ascii=False)
+
+    argv = [
+        program, "exec", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules",
+        "-c", 'default_permissions="verify-bridge"',
+        "-c", f"permissions.verify-bridge.filesystem={toml(rules)}",
+        "-c", 'approval_policy="never"',
+        "-c", 'web_search="disabled"',
+        "-c", "project_doc_max_bytes=0",
+        "-c", "skills.include_instructions=false",
+    ]
+    for feature in CODEX_DISABLED_FEATURES:
+        argv += ["--disable", feature]
+    return argv
+
+
+# O Codex ve preta a imagem de fundo transparente com letra escura e ja aprovou
+# uma errada assim, completando com o que o pedido dizia.
+CODEX_IMAGE_RULE = (
+    "\n\nREGRA ADICIONAL: se nao conseguir ler ou ver com clareza algo que um criterio exige "
+    "(ex.: imagem escura, transparente ou ilegivel), marque esse criterio como nao atendido e diga "
+    "isso na falha. Nunca complete com o que o pedido diz."
+)
+
+
 def _codex_verifier(prompt: str, files: list[str], model: str) -> tuple[list[str], str | None]:
-    argv = ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only"]
-    for f in files:
-        if Path(f).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
-            argv += ["-i", f]
+    argv = _codex_base("read")
+    images = [f for f in files if Path(f).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif"}]
+    for f in images:
+        argv += ["-i", f]
+    if images:
+        prompt += CODEX_IMAGE_RULE
     if model:
         argv += ["-m", model]
-    return argv + [prompt], None
+    return argv, prompt  # via stdin: `-i` aceita varios arquivos e engoliria o pedido
 
 
 def _codex_creator(prompt: str, model: str) -> tuple[list[str], str | None]:
-    argv = ["codex", "exec", "--skip-git-repo-check", "--sandbox", "workspace-write"]
+    argv = _codex_base("write")
     if model:
         argv += ["-m", model]
-    return argv + [prompt], None
+    return argv, prompt
 
 
 TOOLS: dict[str, SubscriptionTool] = {
@@ -509,6 +569,14 @@ def _run_tool(
             raise AdapterError(
                 f"{tool.label} desatualizado: a verificacao isolada precisa da versao 2.1.248 "
                 f"ou mais nova. No Terminal, rode: claude update ({detail})"
+            )
+        if tool.id == "codex" and any(
+            k in detail.lower()
+            for k in ("unexpected argument", "unknown configuration field", "unknown feature", "unknown variant")
+        ):
+            raise AdapterError(
+                f"{tool.label}: esta versao nao aceita as opcoes da verificacao isolada (testada na "
+                f"0.179.0). Atualize o Codex e tente de novo. ({detail})"
             )
         if any(k in detail.lower() for k in ("not logged in", "/login", "login", "unauthorized", "authenticate")):
             raise AdapterError(f"{tool.label}: e preciso fazer login. Use o botao 'Entrar' na tela. ({detail})")

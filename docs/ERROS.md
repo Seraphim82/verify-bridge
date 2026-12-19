@@ -87,7 +87,21 @@ O item 21 está no JavaScript, que os testes do projeto não executam: ao mexer 
 
 - O teste novo não depende do Windows: confere que a conexão só fecha depois que o corpo chega. Falhava antes da correção.
 
+## 19/12/2026 · Isolamento do Codex (Mac, Codex 0.179.0)
+
+| # | Gravidade | Sintoma | Correção |
+|---|---|---|---|
+| 30 | Alta | Codex como verificadora ou criador lia qualquer arquivo do computador (confirmado com arquivos falsos): `--sandbox read-only` e `workspace-write` só limitam a escrita. Também recebia os MCPs do dono, os aplicativos ligados à conta ChatGPT e a busca na web. | Perfil de permissão próprio (`_codex_base`): só a pasta temporária e o mínimo do sistema, sem configuração pessoal, conectores, navegador nem busca. O bloqueio é do sistema, não do modelo. Versão que não aceite as opções dá erro. |
+| 31 | Média | Verificar imagem com o Codex dava sempre erro (`No prompt provided via stdin`): `-i` aceita vários arquivos e engolia o pedido. | O pedido vai pela entrada padrão. Ele também deixa de aparecer na lista de processos. |
+| 32 | Alta | Imagem de fundo transparente com letra escura: o Codex a vê toda preta e, uma vez, aprovou um aviso com horário errado. Só apareceu depois do item 31, porque antes imagem nem era verificada. | Quando há imagem, o pedido ao Codex manda marcar como não atendido o que não der para ler. |
+
+- No perfil fechado, o Codex chamado por atalho não consegue executar o próprio auxiliar (abrir imagem, editar arquivo). Por isso a ponte o chama pelo caminho real e libera só esse arquivo.
+- Medição do item 32 com o código final: fundo branco, 6 de 6 certas aprovadas e 6 de 6 erradas reprovadas; fundo transparente, 6 de 6 erradas reprovadas, mas 3 de 6 certas também (motivo: "imagem preta, sem texto legível"). Solução para quem entrega: salvar com fundo opaco.
+- `scripts/teste_isolamento.py` agora lê o registro do Codex: só diz BLOQUEADO quando o programa tentou e o sistema negou.
+
 ## Como evitar
+- "Só leitura" não quer dizer "só a pasta": conferir o que cada modo deixa LER.
+- Testar cada tipo de entrega (texto, imagem, PDF) com cada verificadora real.
 - Teste que falha "às vezes" no CI: procurar a causa antes de só rodar de novo.
 - Padrão de texto novo: medir com arquivo grande e malformado, não só conferir se acha o que deve.
 - Checar e usar o mesmo dado: não ler duas vezes o que decide a aprovação.
@@ -100,6 +114,7 @@ O item 21 está no JavaScript, que os testes do projeto não executam: ao mexer 
 - Pasta temporária não é isolamento. Conferir no programa real, com arquivo falso fora da pasta (`scripts/teste_isolamento.py`).
 
 ## Mudanças de comportamento
+- O Codex chamado pela ponte ignora o `config.toml` pessoal: usa o modelo padrão dele, a não ser que a chamada da ponte escolha outro.
 - Arquivo de texto que pareça conter senha ou chave não é mais enviado: a rodada é cancelada com o tipo e a linha. Para seguir, retire o valor do arquivo.
 - O criador por assinatura não altera mais os arquivos direto na sua pasta: arquivos novos que ele criar são descartados, e se falhar ou for parado no meio, as entregas ficam como estavam.
 - O criador pela assinatura Claude também exige a versão nova.
