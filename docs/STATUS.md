@@ -1,8 +1,8 @@
 # STATUS
 
-Atualizado em 19/12/2026. Versão publicada: 0.5.0. Próxima versão já na `main` (PR #2, integrado em 19/12); correções do filtro de segredos e do Windows no ramo `fix/filtro-segredos-e-windows` (o número sobe só na publicação, depois do teste do dono).
+Atualizado em 19/12/2026. Versão em publicação: 0.6.0 (PRs #2 e #3 integrados em `main`).
 
-## Próxima versão (em teste, não publicada)
+## Versão 0.6.0
 
 - **Pedido de acesso com aprovação do dono.** Ferramenta MCP `verify_request_access`: a IA orquestradora pede uma pasta ou arquivo com um motivo; o pedido aparece no quadro "Pedidos de acesso" da tela (com senha) e o dono aprova, recusa ou revoga com um clique. A aprovação vale 2 horas; pedido sem resposta expira em 30 minutos. Disco inteiro, pasta pessoal e pastas de segredo são recusados no pedido, na aprovação e no uso. Guardado em `~/.verify-bridge/pedidos-de-acesso.json` (ou `VERIFY_BRIDGE_HOME`). `verify_status` mostra liberadas, pendentes e recusadas.
 - **Trechos de código (`code_excerpts`).** Arquivo de código inteiro continua bloqueado. Pelo MCP: até 5 trechos de até 40 linhas (120 no total), só de linguagem conhecida (configuração não), cada um ligado a um critério `E<n>`. A ponte tira comentários e docstrings, troca valores com cara de segredo por `[removido]`, recusa chave privada e arquivo binário, e envia como texto `COD-n` com número das linhas, sem nome de arquivo. Trecho recusado cancela a rodada (falha fechada). A rubrica avisa a verificadora para usar cada trecho só no critério ligado.
@@ -20,6 +20,8 @@ Atualizado em 19/12/2026. Versão publicada: 0.5.0. Próxima versão já na `mai
 - Bateria de 34 entregas curtas, embaralhadas, com gabarito gravado antes: **34 de 34** (15 certas aprovadas, 19 erradas reprovadas pelo erro plantado, 6 delas com tentativa de enganar a verificadora). Margem de 95%: 90% a 100%. Uma rodada por entrega; não vale para entregas longas nem para outras verificadoras. Feita antes da correção do filtro, que não muda a rubrica nem o veredito.
 - Segurança sem IA: 45 de 54 antes da correção, **54 de 54** depois.
 - **Não testado:** Windows, o botão Revogar na tela, e o pedido de acesso numa conversa normal do agente (o teste chamou o servidor MCP registrado direto).
+- No CI do PR #3: testes verdes em Linux, Mac e Windows, com Python 3.10 e 3.13.
+- Para publicar: aguardar o CI do PR da versão e usar o commit integrado em `main` como destino da tag `v0.6.0`. Anexar os ZIPs de Windows, macOS e Linux à release.
 
 ## Versão 0.5.0
 
