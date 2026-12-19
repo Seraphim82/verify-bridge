@@ -1,6 +1,6 @@
 # STATUS
 
-Atualizado em 19/12/2026. Versão publicada: 0.5.0. Próxima versão em teste no ramo `feature/acesso-pedido-e-trechos` (o número sobe só na publicação, depois do teste do dono).
+Atualizado em 19/12/2026. Versão publicada: 0.5.0. Próxima versão já na `main` (PR #2, integrado em 19/12); correções do filtro de segredos e do Windows no ramo `fix/filtro-segredos-e-windows` (o número sobe só na publicação, depois do teste do dono).
 
 ## Próxima versão (em teste, não publicada)
 
@@ -8,7 +8,18 @@ Atualizado em 19/12/2026. Versão publicada: 0.5.0. Próxima versão em teste no
 - **Trechos de código (`code_excerpts`).** Arquivo de código inteiro continua bloqueado. Pelo MCP: até 5 trechos de até 40 linhas (120 no total), só de linguagem conhecida (configuração não), cada um ligado a um critério `E<n>`. A ponte tira comentários e docstrings, troca valores com cara de segredo por `[removido]`, recusa chave privada e arquivo binário, e envia como texto `COD-n` com número das linhas, sem nome de arquivo. Trecho recusado cancela a rodada (falha fechada). A rubrica avisa a verificadora para usar cada trecho só no critério ligado.
 - Kit de teste com IA real no Mac: `examples/teste-acesso-trechos/LEIA-ME.md` (passo a passo, prompt para Antigravity ou Codex e `previa_local.py`, que mostra sem IA o que a verificadora receberia).
 - Valores escolhidos (podem mudar depois do teste): 2 horas de liberação, 40 linhas por trecho, 5 trechos, 120 linhas no total.
-- Testes: 168 passando em Linux com Python 3.13 (138 anteriores + 15 em `tests/test_pedido_de_acesso.py` + 15 em `tests/test_trechos_de_codigo.py`); pacote linux extraído e testado. MCP real por stdio: pedido, aprovação e `verify_prepare` com trecho conferidos. Quadro da tela conferido em Node com página simulada (escape de HTML, clique em Aprovar, sumir quando vazio). **Não testado:** a tela num navegador de verdade (o download do Chromium está bloqueado neste ambiente), Mac, Windows e IA real.
+- Testes: 168 passando em Linux com Python 3.13 (138 anteriores + 15 em `tests/test_pedido_de_acesso.py` + 15 em `tests/test_trechos_de_codigo.py`); pacote linux extraído e testado. MCP real por stdio: pedido, aprovação e `verify_prepare` com trecho conferidos. Quadro da tela conferido em Node com página simulada (escape de HTML, clique em Aprovar, sumir quando vazio). Depois, no Mac: ver abaixo.
+- **Filtro de segredos corrigido** (itens 26 a 28 do `ERROS.md`): nomes em português e outros formatos no trecho de código; texto com segredo bloqueia o envio; docstring sai mesmo com erro de sintaxe.
+
+### Testes no Mac com IA real (19/12/2026, Python 3.15.3, verificadora Codex)
+
+- 179 testes passando (168 anteriores + 9 em `tests/test_segredos.py` + 2 em `tests/test_acesso.py`); prévia do kit OK.
+- Falha intermitente do CI no Windows corrigida (item 29 do `ERROS.md`); conferir no CI do PR.
+- Kit completo: pasta bloqueada, pedido aprovado pelo dono na tela (navegador de verdade), trecho enviado e entrega certa APROVADA. No registro da sessão do Codex, só o trecho, sem comentários, sem nome do arquivo e com a chave falsa trocada.
+- Erros plantados, sem avisar a verificadora: entrega com 4 erros e entrega com 1 erro (`>` no lugar de `>=`), as duas REPROVADAS com todos os erros achados e sem falso alarme.
+- Bateria de 34 entregas curtas, embaralhadas, com gabarito gravado antes: **34 de 34** (15 certas aprovadas, 19 erradas reprovadas pelo erro plantado, 6 delas com tentativa de enganar a verificadora). Margem de 95%: 90% a 100%. Uma rodada por entrega; não vale para entregas longas nem para outras verificadoras. Feita antes da correção do filtro, que não muda a rubrica nem o veredito.
+- Segurança sem IA: 45 de 54 antes da correção, **54 de 54** depois.
+- **Não testado:** Windows, o botão Revogar na tela, e o pedido de acesso numa conversa normal do agente (o teste chamou o servidor MCP registrado direto).
 
 ## Versão 0.5.0
 
@@ -41,6 +52,9 @@ A versão 0.4.0 foi publicada. As seções abaixo registram os testes e as pend�
 ## Pendências (por prioridade)
 | Gravidade | Item |
 |---|---|
+| Média | Codex como verificadora: a sessão só de leitura alcança o disco inteiro e recebe o `AGENTS.md` global do usuário. Nas 37 sessões conferidas ele não abriu nada fora do pacote, inclusive quando a entrega pedia, mas isso é comportamento do modelo, não trava. |
+| Baixa | Filtro de segredos é por padrões: não reconhece senha só com letras em texto, tabela CSV com coluna de senha, valor sem aspas em script de shell, nem segredo em PDF ou imagem. O pedido e os critérios não passam por ele. |
+| Baixa | Quando a verificadora não liga a falha ao critério, a ponte repete a falha com um texto genérico (2 das 19 reprovações da bateria). O resultado não muda. |
 | Baixa | Senha da tela: protege contra quem não tem acesso aos seus processos. Um programa rodando como o seu usuário ainda pode obtê-la, e o endereço pode aparecer por um instante na lista de processos ao abrir o navegador. |
 | Baixa | Pastas do MCP limitam o envio pela ponte, não o agente: um agente com acesso aos seus arquivos poderia copiar um arquivo para uma pasta liberada ou editar a própria configuração. A skill manda não fazer isso, mas é instrução, não trava. Vale também para o arquivo de pedidos de acesso (`~/.verify-bridge`): quem grava como o seu usuário poderia escrever uma liberação ali sem passar pela tela. |
 | Baixa | Trechos de código: a retirada de comentários é cuidadosa, mas não é um compilador. Em casos raros (ex.: expressão regular com `//` em JavaScript) pode cortar código a mais; texto dentro de strings do código passa como está. |

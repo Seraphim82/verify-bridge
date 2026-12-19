@@ -22,6 +22,7 @@ from .code_excerpts import (
     CodeExcerptRequest,
     ExcerptError,
     build_excerpt,
+    find_secret,
 )
 from .models import (
     Artifact,
@@ -845,7 +846,15 @@ def _validate_artifacts(
             mime_type = "application/pdf"
         else:
             mime_type = mimetypes.guess_type(path.name)[0] or "text/plain"
-            text_excerpt = _compact_text(_normalize_raw_text(content.decode("utf-8", errors="replace")))
+            texto = _normalize_raw_text(content.decode("utf-8", errors="replace"))
+            segredo = find_secret(texto)
+            if segredo:
+                tipo, linha = segredo
+                rejected.append(
+                    RejectedFile(str(path), role, f"parece conter segredo ({tipo}, linha {linha}); retire o valor e envie de novo")
+                )
+                continue
+            text_excerpt = _compact_text(texto)
 
         valid.append(
             Artifact(
