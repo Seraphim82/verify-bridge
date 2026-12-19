@@ -1,6 +1,13 @@
 # STATUS
 
-Atualizado em 07/12/2026. Versão em preparação: 0.5.0.
+Atualizado em 19/12/2026. Versão publicada: 0.5.0. Próxima versão em teste no ramo `feature/acesso-pedido-e-trechos` (o número sobe só na publicação, depois do teste do dono).
+
+## Próxima versão (em teste, não publicada)
+
+- **Pedido de acesso com aprovação do dono.** Ferramenta MCP `verify_request_access`: a IA orquestradora pede uma pasta ou arquivo com um motivo; o pedido aparece no quadro "Pedidos de acesso" da tela (com senha) e o dono aprova, recusa ou revoga com um clique. A aprovação vale 2 horas; pedido sem resposta expira em 30 minutos. Disco inteiro, pasta pessoal e pastas de segredo são recusados no pedido, na aprovação e no uso. Guardado em `~/.verify-bridge/pedidos-de-acesso.json` (ou `VERIFY_BRIDGE_HOME`). `verify_status` mostra liberadas, pendentes e recusadas.
+- **Trechos de código (`code_excerpts`).** Arquivo de código inteiro continua bloqueado. Pelo MCP: até 5 trechos de até 40 linhas (120 no total), só de linguagem conhecida (configuração não), cada um ligado a um critério `E<n>`. A ponte tira comentários e docstrings, troca valores com cara de segredo por `[removido]`, recusa chave privada e arquivo binário, e envia como texto `COD-n` com número das linhas, sem nome de arquivo. Trecho recusado cancela a rodada (falha fechada). A rubrica avisa a verificadora para usar cada trecho só no critério ligado.
+- Valores escolhidos (podem mudar depois do teste): 2 horas de liberação, 40 linhas por trecho, 5 trechos, 120 linhas no total.
+- Testes: 168 passando em Linux com Python 3.13 (138 anteriores + 15 em `tests/test_pedido_de_acesso.py` + 15 em `tests/test_trechos_de_codigo.py`); pacote linux extraído e testado. MCP real por stdio: pedido, aprovação e `verify_prepare` com trecho conferidos. Quadro da tela conferido em Node com página simulada (escape de HTML, clique em Aprovar, sumir quando vazio). **Não testado:** a tela num navegador de verdade (o download do Chromium está bloqueado neste ambiente), Mac, Windows e IA real.
 
 ## Versão 0.5.0
 
@@ -34,7 +41,8 @@ A versão 0.4.0 foi publicada. As seções abaixo registram os testes e as pend�
 | Gravidade | Item |
 |---|---|
 | Baixa | Senha da tela: protege contra quem não tem acesso aos seus processos. Um programa rodando como o seu usuário ainda pode obtê-la, e o endereço pode aparecer por um instante na lista de processos ao abrir o navegador. |
-| Baixa | Pastas do MCP limitam o envio pela ponte, não o agente: um agente com acesso aos seus arquivos poderia copiar um arquivo para uma pasta liberada ou editar a própria configuração. A skill manda não fazer isso, mas é instrução, não trava. |
+| Baixa | Pastas do MCP limitam o envio pela ponte, não o agente: um agente com acesso aos seus arquivos poderia copiar um arquivo para uma pasta liberada ou editar a própria configuração. A skill manda não fazer isso, mas é instrução, não trava. Vale também para o arquivo de pedidos de acesso (`~/.verify-bridge`): quem grava como o seu usuário poderia escrever uma liberação ali sem passar pela tela. |
+| Baixa | Trechos de código: a retirada de comentários é cuidadosa, mas não é um compilador. Em casos raros (ex.: expressão regular com `//` em JavaScript) pode cortar código a mais; texto dentro de strings do código passa como está. |
 | Baixa | O MCP atende um pedido por vez: não responde `ping` nem cancela durante a verificação. |
 | Baixa | Os conectores reabrem os arquivos na hora do envio: um arquivo trocado depois da checagem não é checado de novo. |
 | Baixa | Tela sem senha: além do aviso "Acesso negado", os quadros ficam em "Verificando assinatura...". |

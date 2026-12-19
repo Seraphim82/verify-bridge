@@ -743,6 +743,78 @@
     URL.revokeObjectURL(url);
   }
 
+  // Pedidos de acesso: a IA orquestradora pede pelo MCP; so esta tela (com senha) aprova.
+  function accessTime(seconds) {
+    if (typeof seconds !== "number") return "";
+    return new Date(seconds * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function accessPaths(item) {
+    return (item.paths || []).map((p) => `<code>${escapeHtml(p)}</code>`).join("<br />");
+  }
+
+  function renderAccess(data) {
+    const pending = data.pending || [];
+    const grants = data.grants || [];
+    $("access-hours").textContent = String(data.grant_hours || 2);
+    $("access-pending").innerHTML = pending
+      .map(
+        (item) => `<li class="access-item">
+          <div>
+            <strong>${escapeHtml(item.requester || "A IA")} pede acesso a:</strong><br />${accessPaths(item)}
+            <p>${escapeHtml(item.reason || "")}</p>
+          </div>
+          <div class="access-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-access="approve" data-id="${escapeHtml(item.id)}">Aprovar</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-access="deny" data-id="${escapeHtml(item.id)}">Recusar</button>
+          </div>
+        </li>`
+      )
+      .join("");
+    $("access-grants").innerHTML = grants
+      .map(
+        (item) => `<li class="access-item">
+          <div>
+            <strong>Liberado até ${escapeHtml(accessTime(item.expires_at))}:</strong><br />${accessPaths(item)}
+          </div>
+          <div class="access-actions">
+            <button type="button" class="btn btn-ghost btn-sm" data-access="revoke" data-id="${escapeHtml(item.id)}">Revogar</button>
+          </div>
+        </li>`
+      )
+      .join("");
+    $("access-panel").classList.toggle("hidden", pending.length + grants.length === 0);
+  }
+
+  async function loadAccess() {
+    try {
+      const resp = await api("/api/access");
+      if (!resp.ok) return;
+      renderAccess(await resp.json());
+    } catch {
+      // servidor fechado: tenta de novo na proxima volta
+    }
+  }
+
+  async function decideAccess(action, id, button) {
+    const box = $("access-error");
+    box.classList.add("hidden");
+    button.disabled = true;
+    try {
+      const resp = await api(`/api/access/${encodeURIComponent(id)}/${action}`, { method: "POST" });
+      const data = await resp.json();
+      if (!resp.ok) {
+        box.textContent = data.error || "Não foi possível registrar a decisão.";
+        box.classList.remove("hidden");
+      }
+      if (data.pending || data.grants) renderAccess(data);
+    } catch {
+      box.textContent = "Não foi possível falar com o servidor local.";
+      box.classList.remove("hidden");
+      button.disabled = false;
+    }
+  }
+
   async function init() {
     try {
       const resp = await api("/api/env");
@@ -807,9 +879,16 @@
     els.chatReply.addEventListener("input", closeChatConfirm);
     els.chatUpload.addEventListener("change", closeChatConfirm);
 
+    $("access-panel").addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-access]");
+      if (button) decideAccess(button.dataset.access, button.dataset.id, button);
+    });
+
     updateAgentFields("creator");
     updateAgentFields("verifier");
     loadSubscriptions();
+    loadAccess();
+    setInterval(loadAccess, 5000);
   }
 
   init();

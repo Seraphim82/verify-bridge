@@ -24,6 +24,17 @@
   </header>
 
   <main class="container">
+    <!-- PEDIDOS DE ACESSO: a IA pede pelo MCP, voce decide aqui -->
+    <section id="access-panel" class="card access-panel hidden" aria-live="polite" aria-label="Pedidos de acesso">
+      <div class="card-header">
+        <h2>Pedidos de acesso</h2>
+        <span class="env-hint">A IA pede, você aprova. Cada liberação vale <span id="access-hours">2</span> horas.</span>
+      </div>
+      <div id="access-error" class="banner banner-error hidden"></div>
+      <ul id="access-pending" class="access-list"></ul>
+      <ul id="access-grants" class="access-list"></ul>
+    </section>
+
     <!-- PAINEL DE CONEXAO DAS DUAS IAS -->
     <section class="bridge-grid" aria-label="Conexão das duas IAs">
       <!-- IA 1: CRIADORA -->

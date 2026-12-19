@@ -1,6 +1,6 @@
 # ERROS (sintoma, correção, como evitar)
 
-Testes de regressão: `tests/test_hardening.py`, `tests/test_prerelease.py`, `tests/test_acesso.py` e `tests/test_modo_chat.py`.
+Testes de regressão: `tests/test_hardening.py`, `tests/test_prerelease.py`, `tests/test_acesso.py`, `tests/test_modo_chat.py`, `tests/test_pedido_de_acesso.py` e `tests/test_trechos_de_codigo.py`.
 
 ## 30/11/2026 · Revisão de segurança
 
@@ -57,6 +57,16 @@ O item 21 está no JavaScript, que os testes do projeto não executam: ao mexer 
 ## 07/12/2026 · Preparação da v0.5.0
 
 - O teste de prévia e ciclo completo da tela reutilizava um arquivo Python bloqueado no cenário que deveria concluir três rodadas. O ciclo agora usa só a imagem permitida. A prévia continua conferindo a rejeição do arquivo Python.
+
+## 19/12/2026 · Pedido de acesso e trechos de código
+
+| # | Gravidade | Sintoma | Correção |
+|---|---|---|---|
+| 24 | Média | Pela skill no terminal, a verificadora muitas vezes não conseguia ver a pasta necessária, e só o dono podia mudar a lista (reinstalando). | `verify_request_access`: a IA pede, o dono aprova com um clique na tela com senha; vale 2 horas. Nada é liberado sem o clique. |
+| 25 | Média | Critério que só se confere no código não podia ser verificado: arquivo de código é bloqueado inteiro. | `code_excerpts`: trechos curtos, sem comentários, ligados a um critério. O arquivo inteiro continua bloqueado. |
+
+- Revisão de segurança feita nesta mudança: o pedido guarda o destino real do caminho (trocar um atalho depois do pedido não muda o que é liberado); a aprovação e o uso conferem a pasta de novo; motivo, nome do pedinte e caminhos aparecem escapados na tela; trecho não aceita texto livre do criador (só caminho, linhas e critério); trecho fora das pastas, sensível, de configuração ou com chave privada cancela a rodada.
+- Ao testar: o primeiro teste do atalho supunha que a aprovação recusaria um atalho trocado para `.aws`. Na verdade o pedido já guarda o destino real, o que é mais seguro; o teste foi reescrito para conferir isso.
 
 ## Como evitar
 - Checar e usar o mesmo dado: não ler duas vezes o que decide a aprovação.

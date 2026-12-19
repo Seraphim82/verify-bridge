@@ -79,7 +79,7 @@ class TestMCPServer(unittest.TestCase):
         self.assertEqual(lines[1]["id"], 2)
         self.assertEqual(lines[1]["result"], {})
         tool_names = {t["name"] for t in lines[2]["result"]["tools"]}
-        self.assertEqual(tool_names, {"verify_status", "verify_prepare", "verify_delivery", "verify_reset_session"})
+        self.assertEqual(tool_names, {"verify_status", "verify_prepare", "verify_delivery", "verify_reset_session", "verify_request_access"})
 
     def test_content_length_framing(self) -> None:
         server = MCPServer()

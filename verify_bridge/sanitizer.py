@@ -15,6 +15,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
+from .code_excerpts import (
+    CRITERION_RE,
+    MAX_EXCERPTS,
+    MAX_TOTAL_LINES,
+    CodeExcerptRequest,
+    ExcerptError,
+    build_excerpt,
+)
 from .models import (
     Artifact,
     ArtifactKind,
@@ -396,14 +404,22 @@ def collect_and_sanitize(
         all_refs = _confine_paths(all_refs, cfg.allowed_dirs, ArtifactRole.REFERENCE, rejected_files, motivo)
         all_outs = _confine_paths(all_outs, cfg.allowed_dirs, ArtifactRole.DELIVERABLE, rejected_files, motivo)
 
+    acceptance_criteria = tuple(dict.fromkeys(c for c in criteria_items if c))
+
     artifacts: list[Artifact] = []
     artifacts.extend(_validate_artifacts(all_refs, ArtifactRole.REFERENCE, cfg, rejected_files))
     remaining = cfg.max_packet_bytes - sum(artifact.size_bytes for artifact in artifacts)
     artifacts.extend(_validate_artifacts(all_outs, ArtifactRole.DELIVERABLE, cfg, rejected_files, remaining))
+    remaining = cfg.max_packet_bytes - sum(artifact.size_bytes for artifact in artifacts)
+    artifacts.extend(
+        _collect_code_excerpts(
+            tuple(submission.code_excerpts), resolved_base, len(acceptance_criteria), cfg, rejected_files, remaining
+        )
+    )
 
     packet = VerificationPacket(
         original_prompt=original_prompt,
-        acceptance_criteria=tuple(dict.fromkeys(c for c in criteria_items if c)),
+        acceptance_criteria=acceptance_criteria,
         artifacts=tuple(artifacts),
     )
     report = SanitizationReport(
@@ -632,6 +648,101 @@ def _confine_paths(
         else:
             rejected.append(RejectedFile(str(path), role, reason))
     return kept
+
+
+def _collect_code_excerpts(
+    requests: tuple[CodeExcerptRequest, ...],
+    base_dir: Path,
+    criteria_count: int,
+    cfg: SanitizerConfig,
+    rejected: list[RejectedFile],
+    remaining: int,
+) -> list[Artifact]:
+    """Trechos curtos de codigo ligados a um criterio. Recusa vira arquivo bloqueado."""
+    role = ArtifactRole.DELIVERABLE
+    if not requests:
+        return []
+    if len(requests) > MAX_EXCERPTS:
+        rejected.append(RejectedFile("(trechos de codigo)", role, f"no maximo {MAX_EXCERPTS} trechos por rodada"))
+        return []
+
+    valid: list[Artifact] = []
+    total_lines = 0
+    for request in requests:
+        raw = Path(request.path)
+        path = raw if raw.is_absolute() else base_dir / raw
+        shown = f"{path} (linhas {request.start_line}-{request.end_line})"
+
+        def recusar(motivo: str) -> None:
+            rejected.append(RejectedFile(shown, role, f"trecho recusado: {motivo}"))
+
+        match = CRITERION_RE.match(str(request.criterion or "").strip().upper())
+        if not match or int(match.group(1)) > criteria_count:
+            recusar("precisa estar ligado a um criterio existente do pedido (E1, E2...)")
+            continue
+        criterion = f"E{match.group(1)}"
+
+        bases: list[Path] = []
+        if cfg.confine_to_base_dir:
+            bases.append(base_dir)
+        if cfg.allowed_dirs is not None:
+            bases.extend(cfg.allowed_dirs)
+        if cfg.confine_to_base_dir or cfg.allowed_dirs is not None:
+            if not _confine_paths([path], tuple(bases), role, [], ""):
+                recusar("fora das pastas permitidas (o dono define com install --allow-dir, ou aprova um pedido de acesso)")
+                continue
+        try:
+            real = path.resolve(strict=True)
+        except FileNotFoundError:
+            recusar("arquivo nao encontrado")
+            continue
+        except (OSError, RuntimeError, ValueError):
+            recusar("caminho invalido ou inacessivel")
+            continue
+        if not real.is_file():
+            recusar("caminho nao e um arquivo regular")
+            continue
+        if is_sensitive_path(path, real):
+            recusar("arquivo ou pasta sensivel bloqueado")
+            continue
+        if real.suffix.lower() != path.suffix.lower():
+            recusar("link aponta para outro tipo de arquivo")
+            continue
+        if real.name.lower() in BLOCKED_FILENAMES:
+            recusar("arquivo de configuracao")
+            continue
+        try:
+            text, lang, kept = build_excerpt(request, real)
+        except ExcerptError as exc:
+            recusar(str(exc))
+            continue
+        if total_lines + kept > MAX_TOTAL_LINES:
+            recusar(f"soma dos trechos acima de {MAX_TOTAL_LINES} linhas")
+            continue
+        content = (text + "\n").encode("utf-8")
+        if len(content) > min(cfg.max_text_bytes, remaining):
+            recusar("trecho excede limite de tamanho")
+            continue
+        total_lines += kept
+        remaining -= len(content)
+        label = f"COD-{len(valid) + 1}"
+        first = int(text.split("|", 1)[0])
+        last = int(text.rsplit("\n", 1)[-1].split("|", 1)[0])
+        valid.append(
+            Artifact(
+                label=label,
+                role=role,
+                kind=ArtifactKind.TEXT,
+                # Nome neutro .txt: a verificadora recebe texto, nunca o arquivo de codigo.
+                path=real.with_name(f"{real.name}.trecho.txt"),
+                mime_type="text/plain",
+                size_bytes=len(content),
+                text_excerpt=text,
+                content=content,
+                note=f"trecho de codigo {lang.name}, linhas {first}-{last}, ligado a {criterion}",
+            )
+        )
+    return valid
 
 
 def is_sensitive_path(*paths: Path) -> bool:

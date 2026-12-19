@@ -768,3 +768,12 @@ a.btn {
   height: 52px;
   flex-shrink: 0;
 }
+
+/* Pedidos de acesso */
+.access-panel { margin-bottom: 18px; }
+.access-panel h2 { font-size: 1rem; margin: 0; }
+.access-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.access-item { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 10px 12px; border: 1px solid var(--border, #333); border-radius: 10px; }
+.access-item code { word-break: break-all; }
+.access-item p { margin: 4px 0 0; }
+.access-actions { display: flex; gap: 8px; flex-shrink: 0; }
