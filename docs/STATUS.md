@@ -1,6 +1,6 @@
 # STATUS
 
-Atualizado em 19/12/2026. Versão publicada: 0.5.0. Próxima versão em teste no ramo `feature/acesso-pedido-e-trechos` (o número sobe só na publicação, depois do teste do dono).
+Atualizado em 19/12/2026. Versão publicada: 0.5.0. Próxima versão já na `main` (PR #2, integrado em 19/12); correções do filtro de segredos e do Windows no ramo `fix/filtro-segredos-e-windows` (o número sobe só na publicação, depois do teste do dono).
 
 ## Próxima versão (em teste, não publicada)
 
@@ -13,7 +13,8 @@ Atualizado em 19/12/2026. Versão publicada: 0.5.0. Próxima versão em teste no
 
 ### Testes no Mac com IA real (19/12/2026, Python 3.15.3, verificadora Codex)
 
-- 177 testes passando (168 anteriores + 9 em `tests/test_segredos.py`); prévia do kit OK.
+- 179 testes passando (168 anteriores + 9 em `tests/test_segredos.py` + 2 em `tests/test_acesso.py`); prévia do kit OK.
+- Falha intermitente do CI no Windows corrigida (item 29 do `ERROS.md`); conferir no CI do PR.
 - Kit completo: pasta bloqueada, pedido aprovado pelo dono na tela (navegador de verdade), trecho enviado e entrega certa APROVADA. No registro da sessão do Codex, só o trecho, sem comentários, sem nome do arquivo e com a chave falsa trocada.
 - Erros plantados, sem avisar a verificadora: entrega com 4 erros e entrega com 1 erro (`>` no lugar de `>=`), as duas REPROVADAS com todos os erros achados e sem falso alarme.
 - Bateria de 34 entregas curtas, embaralhadas, com gabarito gravado antes: **34 de 34** (15 certas aprovadas, 19 erradas reprovadas pelo erro plantado, 6 delas com tentativa de enganar a verificadora). Margem de 95%: 90% a 100%. Uma rodada por entrega; não vale para entregas longas nem para outras verificadoras. Feita antes da correção do filtro, que não muda a rubrica nem o veredito.

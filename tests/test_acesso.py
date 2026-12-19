@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import socket
 import tempfile
 import threading
 import unittest
@@ -226,6 +227,40 @@ class TestSenhaDaTela(unittest.TestCase):
         for rota in ("/api/env", "/api/runs/abc"):
             self.assertEqual(self._req("GET", f"{rota}?t={self.token}")[0], 401, rota)
         self.assertEqual(self._req("POST", f"/api/runs/abc/stop?t={self.token}")[0], 401)
+
+    def _recusa_antes_do_corpo(self, tamanho: int) -> socket.socket:
+        """Manda so o cabecalho de um POST sem senha e le a recusa inteira."""
+        conn = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+        self.addCleanup(conn.close)
+        conn.sendall(
+            f"POST /api/runs/abc/stop HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n"
+            f"Content-Type: application/json\r\nContent-Length: {tamanho}\r\n\r\n".encode("ascii")
+        )
+        dados = b""
+        while b"Acesso negado" not in dados or not dados.endswith(b"}"):
+            parte = conn.recv(4096)
+            self.assertTrue(parte, "conexao fechada antes da resposta completa")
+            dados += parte
+        self.assertIn(b" 401 ", dados.split(b"\r\n", 1)[0])
+        return conn
+
+    def test_recusa_espera_o_corpo_antes_de_fechar(self) -> None:
+        # Fechar com corpo por ler faz o Windows derrubar a conexao (WinError 10053)
+        # e o navegador perde a resposta.
+        conn = self._recusa_antes_do_corpo(2)
+        conn.settimeout(0.3)
+        with self.assertRaises(TimeoutError):
+            conn.recv(1)  # ainda aberta: o servidor espera o corpo
+        conn.settimeout(10)
+        conn.sendall(b"{}")
+        self.assertEqual(conn.recv(1), b"")  # fechamento normal
+
+    def test_corpo_que_nunca_chega_nao_prende_a_tela(self) -> None:
+        with mock.patch.object(web, "DISCARD_SECONDS", 0.2):
+            conn = self._recusa_antes_do_corpo(1000)
+            self.assertEqual(conn.recv(1), b"")
+        # Acima do limite, nem espera.
+        self.assertEqual(self._recusa_antes_do_corpo(web.MAX_REQUEST_BYTES + 1).recv(1), b"")
 
     def test_pagina_abre_sem_senha_e_nunca_a_entrega(self) -> None:
         for rota in ("/", "/index.html", "/static/app.js", "/static/style.css"):

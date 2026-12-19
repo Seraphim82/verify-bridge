@@ -79,7 +79,16 @@ O item 21 está no JavaScript, que os testes do projeto não executam: ao mexer 
 - Ao corrigir: a primeira versão dos padrões travava com texto malformado (`senha_senha_...`). Medido antes do commit; as repetições agora têm teto e há um teste para isso.
 - Testes em `tests/test_segredos.py`, inclusive do que deve continuar passando ("Senha: mínimo 8 caracteres", e-mail, endereço, chave Pix só com números).
 
+## 19/12/2026 · Teste do Windows falhando às vezes no CI
+
+| # | Gravidade | Sintoma | Correção |
+|---|---|---|---|
+| 29 | Baixa | No Windows, a recusa da tela (401) às vezes chegava como conexão derrubada (`WinError 10053`). Visto no CI em 07/12 (tag `v0.5.0`, Python 3.13) e em 19/12 (`main`, Python 3.10), em testes diferentes. Causa: a tela respondia e fechava sem ler o corpo do pedido. | A tela lê e descarta o corpo não usado antes de fechar, com limite de 25 MB e de 5 segundos. A recusa continua igual. |
+
+- O teste novo não depende do Windows: confere que a conexão só fecha depois que o corpo chega. Falhava antes da correção.
+
 ## Como evitar
+- Teste que falha "às vezes" no CI: procurar a causa antes de só rodar de novo.
 - Padrão de texto novo: medir com arquivo grande e malformado, não só conferir se acha o que deve.
 - Checar e usar o mesmo dado: não ler duas vezes o que decide a aprovação.
 - Todo bloqueio novo precisa de um teste do que deve continuar passando.

@@ -11,6 +11,7 @@ import secrets
 import shutil
 import tempfile
 import threading
+import time
 import urllib.parse
 import uuid
 import webbrowser
@@ -52,6 +53,7 @@ PUBLIC_PATHS = frozenset({"/", "/index.html"})  # alem destes, so /static/ abre 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 SAFE_FILENAME_RE = re.compile(r"[^a-zA-Z0-9._-]+")
 MAX_REQUEST_BYTES = 25 * 1024 * 1024  # 25 MB para uploads multimodais locais
+DISCARD_SECONDS = 5.0  # espera maxima pelo corpo de um pedido ja respondido
 SESSION_RETENTION_SECONDS = 30 * 60  # pasta da execucao e apagada 30 min apos terminar
 INLINE_RUN_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
 CONTENT_SECURITY_POLICY = (
@@ -336,6 +338,35 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self._send_json({"error": "Rota nao encontrada."}, HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
+        try:
+            self._body_left = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._body_left = 0
+        try:
+            self._route_post()
+        finally:
+            self._discard_body()
+
+    def _discard_body(self) -> None:
+        """Le e joga fora o corpo que a rota nao usou (ex.: senha errada).
+
+        Fechar a conexao com dados por ler faz o Windows derruba-la, e o navegador
+        perde a resposta. Tem limite de tamanho e de tempo.
+        """
+        if self._body_left > MAX_REQUEST_BYTES:
+            return
+        deadline = time.monotonic() + DISCARD_SECONDS
+        try:
+            while self._body_left > 0 and (wait := deadline - time.monotonic()) > 0:
+                self.connection.settimeout(wait)
+                chunk = self.rfile.read1(min(self._body_left, 65536))
+                if not chunk:
+                    return
+                self._body_left -= len(chunk)
+        except OSError:
+            return  # cliente lento ou que desistiu
+
+    def _route_post(self) -> None:
         if not self._host_is_allowed() or not self._origin_is_allowed():
             return
         parsed = urllib.parse.urlparse(self.path)
@@ -590,6 +621,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 HTTPStatus.BAD_REQUEST,
             )
             return None
+        self._body_left = 0
         raw = self.rfile.read(length)
         try:
             data = json.loads(raw.decode("utf-8"))
